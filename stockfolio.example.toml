@@ -1,0 +1,4 @@
+# Copy this file to stockfolio.toml (ignored by Git) and set the folder with your private data.
+# The folder must be outside this repository.
+
+workspace = "C:/Users/me/Documents/StockfolioData"
