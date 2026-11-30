@@ -1,0 +1,144 @@
+DATE: 2026-09-04
+
+Weekly portfolio update
+
+95:5 EQUITY:OPTIONS RATIO
+
+7 POSITIONS
+
+LISTING FORMAT: weight - ticker @ share cost basis + options. Core positions are marked with *
+
+SEMICONDUCTORS - 34%
+20% - $ACME* @ $48.20
+14% - $BOLT @ $22.10 + Mar '27 $25C @$2.40
+
+POWER INFRASTRUCTURE - 28%
+16% - $CRUX* @ $61.00
+12% - $DYNE @ $14.75
+
+SOFTWARE - 18%
+10% - $EVRA @ $33.40
+8% - $FLUX (options only) Jan '27 $40C @$3.10
+
+HEDGES: $INDEX Dec '26 $500P @$9.80 - 2%
+
+CASH: 18%
+
+Not financial advice. Synthetic sample data for demonstrating Stockfolio.
+
+DATE: 2026-09-11
+
+@everyone
+
+95:5 EQUITY:OPTIONS RATIO
+
+8 POSITIONS
+
+**SEMICONDUCTORS - 34%**
+21% - $ACME* @ $48.20
+13% - $BOLT @ $22.10 + Mar '27 $25C @$2.40
+
+**POWER INFRASTRUCTURE - 32%**
+16% - $CRUX* @ $61.00
+11% - $DYNE @ $14.75
+5% - $GRID @ $31.20 (NEW)
+
+**SOFTWARE - 18%**
+10% - $EVRA @ $33.40
+8% - $FLUX (options only) Jan '27 $40C @$3.10
+
+HEDGES: $INDEX Dec '26 $500P @$9.80 - 2%
+
+CASH: 14%
+
+DATE: 2026-09-18
+
+95:5 EQUITY:OPTIONS RATIO
+
+7 POSITIONS
+
+SEMICONDUCTORS - 35%
+20-22% - $ACME* @ $48.20
+14% - $BOLT @ $22.10 + Mar '27 $25C @$2.40
+
+POWER INFRASTRUCTURE - 25%
+17% - $CRUX* @ $61.00
+Negligible - $DYNE @ $14.75
+8% - $GRID @ $31.20
+
+SOFTWARE - 14%
+8% - $FLUX (options only) Jan '27 $40C @$3.10
+6% - $HALO @ $18.30 (NEW) + Feb '27 $20C @$1.50 and $22C @$0.90
+
+HEDGES: $INDEX Dec '26 $500P @$9.80 - 2%
+
+CASH: 24%
+
+DATE: 2026-09-25
+
+95:5 EQUITY:OPTIONS RATIO
+
+6 POSITIONS
+
+SEMICONDUCTORS - 36%
+22% - $ACME* @ $48.20
+14% - $BOLT @ $22.10 + Mar '27 $25C @$2.40
+
+POWER INFRASTRUCTURE - 27%
+18% - $CRUX* @ $61.00
+9% - $GRID @ $31.20
+
+SOFTWARE - 15%
+8% - $FLUX (options only) Jan '27 $40C @$3.10
+7% - $HALO @ $18.30 + Feb '27 $20C @$1.50 and $22C @$0.90
+
+HEDGES: $INDEX Dec '26 $500P @$9.80 - 2%
+
+CASH: 20%
+
+DATE: 2026-10-02
+
+96:4 EQUITY:OPTIONS RATIO
+
+6 POSITIONS
+
+SEMICONDUCTORS - 35%
+23% - $ACME* @ $48.20
+12% - $BOLT @ $22.10 + Mar '27 $25C @$2.40
+
+POWER INFRASTRUCTURE - 28%
+18% - $CRUX* @ $61.00
+10% - $GRID @ $31.20
+
+SOFTWARE - 16%
+8% - $FLUX (options only) Jan '27 $40C @$3.10
+8% - $HALO @ $18.30 + Feb '27 $20C @$1.50 and $22C @$0.90
+
+HEDGES: $INDEX Dec '26 $500P @$9.80 - 2%
+
+CASH: 19%
+
+DATE: 2026-10-09
+
+96:4 EQUITY:OPTIONS RATIO
+
+7 POSITIONS
+
+SEMICONDUCTORS - 36%
+24% - $ACME* @ $48.20
+12% - $BOLT @ $22.10 + Mar '27 $25C @$2.40
+
+POWER INFRASTRUCTURE - 29%
+19% - $CRUX* @ $61.00
+10% - $GRID @ $31.20
+
+SOFTWARE - 17%
+9% - $FLUX (options only) Jan '27 $40C @$3.10
+8% - $HALO @ $18.30 + Feb '27 $20C @$1.50 and $22C @$0.90
+
+ROBOTICS
+5% - $JOLT @ $9.90 (NEW)
+
+HEDGES: $INDEX Dec '26 $500P @$9.80 - 2%
+
+CASH: 11%

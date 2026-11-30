@@ -1,0 +1,85 @@
+import argparse
+import shutil
+from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from stockfolio.report.archive import ReportArchive
+from stockfolio.report.builder import ReportBuilder
+from stockfolio.report.excel import ExcelExporter
+from stockfolio.report.renderer import HtmlReportRenderer
+from stockfolio.updates.importer import UpdateTextImporter
+from stockfolio.updates.store import RawUpdateStore
+from stockfolio.utils.paths import get_repo_root
+from stockfolio.workspace import Workspace
+
+DEMO_AS_OF = date(2026, 10, 14)
+
+
+def configure(parser: argparse.ArgumentParser) -> None:
+    """Define the report arguments and handler."""
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="use synthetic data from examples/demo instead of your workspace"
+    )
+    parser.add_argument(
+        "--as-of",
+        type=date.fromisoformat,
+        metavar="YYYY-MM-DD",
+        help=f"last date shown (default: today; {DEMO_AS_OF} with --demo)"
+    )
+    parser.add_argument(
+        "--output-path",
+        type=Path,
+        help="HTML destination (default: reports/report.html in your workspace or examples/demo)"
+    )
+    parser.add_argument(
+        "--excel",
+        action="store_true",
+        help="also write reports/snapshots.xlsx"
+    )
+    parser.add_argument(
+        "--archive",
+        action="store_true",
+        help="also keep a dated copy in history/ beside the HTML output"
+    )
+
+    parser.set_defaults(handler=run)
+
+
+def run(args: argparse.Namespace) -> None:
+    """Generate the report and optional exports from private or synthetic inputs."""
+    if args.demo:
+        try:
+            demo_dir = get_repo_root() / "examples" / "demo"
+        except RuntimeError as exc:
+            raise ValueError(f"{exc}; run the demo from a source checkout") from exc
+        if not demo_dir.is_dir():
+            raise ValueError(f"Demo data not found in {demo_dir}")
+        source_workspace = Workspace(demo_dir)
+        reports_dir = source_workspace.reports_dir
+        updates_file = demo_dir / "updates.txt"
+        protected = (*source_workspace.get_input_files(), updates_file)
+
+        with TemporaryDirectory(prefix=".work-", dir=demo_dir) as work_dir:
+            workspace = Workspace(Path(work_dir) / "demo")
+            shutil.copytree(source_workspace.portfolio_dir, workspace.portfolio_dir)
+            RawUpdateStore(workspace.updates_file).add(UpdateTextImporter().read(updates_file))
+            data = ReportBuilder(workspace, args.as_of or DEMO_AS_OF).build()
+    else:
+        workspace = Workspace.from_config(args.config_file)
+        reports_dir = workspace.reports_dir
+        protected = workspace.get_input_files()
+        data = ReportBuilder(workspace, args.as_of or date.today()).build()
+
+    output_path = args.output_path or reports_dir / "report.html"
+    for warning in data.warnings:
+        print(f"  ? unrecognized line in update {warning}")
+    HtmlReportRenderer().write(data.payload, output_path, protected=protected)
+    print(f"Report -> {output_path}")
+    if args.excel:
+        path = ExcelExporter(data.snapshots).write(reports_dir / "snapshots.xlsx")
+        print(f"Excel -> {path}")
+    if args.archive:
+        print(f"Archived copy -> {ReportArchive(output_path.parent / 'history').save(output_path)}")

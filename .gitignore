@@ -12,3 +12,11 @@ __pycache__/
 
 # Private settings
 /stockfolio.toml
+
+# Reports written in the repository by an explicit output path
+/report.html
+/history/
+
+# Demo output
+/examples/demo/reports/
+/examples/demo/.work-*/
