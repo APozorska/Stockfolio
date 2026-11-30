@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stockfolio</title>
+<style>
+/*STYLE*/
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Stockfolio: <span id="title"></span></h1>
+    <span class="muted generated">Generated <span id="generated"></span></span>
+  </div>
+  <div class="controls">
+    <label>Date <select id="point"></select></label>
+    <button id="theme" type="button" data-light-label="Light mode" data-dark-label="Dark mode"></button>
+  </div>
+</header>
+<main>
+  <div id="summary" class="summary"></div>
+  <div class="layout">
+    <div>
+      <div class="positions-sticky-group">
+        <section>
+          <div id="notices"></div>
+          <div id="changes" class="changes"></div>
+        </section>
+        <section id="positions-panel" hidden>
+          <div class="section-head">
+            <h2>Tracked positions</h2>
+            <span class="small-control">Options: <button id="options-toggle" type="button"></button></span>
+          </div>
+          <div id="categories" class="scroll"></div>
+          <p class="muted note">Δ: change vs the previous date in percentage points.</p>
+          <p id="comparison-note" class="muted note" hidden>Arrows by my weight show the change vs the previous date.
+            Difference = my weight − total tracked weight, in percentage points. Both portfolios use the selected date.
+            My average cost includes purchase fees; sales use the average cost method. If a ticker appears more than
+            once, its comparison is shown in the first row and uses its total tracked weight.</p>
+        </section>
+      </div>
+      <section id="share-plan-section" hidden>
+        <h2>Estimated share adjustments</h2>
+        <p class="muted note">Values are calculated for the selected date; actions are rounded to whole shares.
+          Fractional holdings are kept. This is an estimate, not an order.</p>
+        <details class="help">
+          <summary>Calculation details</summary>
+          <ul class="muted">
+            <li>Your portfolio value is cash plus shares valued at the latest closing prices available on or before the selected date.</li>
+            <li>Target value = tracked weight × your portfolio value. The update does not state your account's dollar value.</li>
+            <li>Tracked weights are treated as share allocations even when options are listed; option contracts are not estimated.</li>
+            <li>Positions missing from the update are flagged for review, not marked for sale. Fees, available cash and trading limits are ignored.</li>
+          </ul>
+        </details>
+        <div id="share-plan"></div>
+      </section>
+      <div class="personal-sections" hidden>
+        <section id="trade-section">
+          <div class="section-head">
+            <h2>Trade history</h2>
+            <div class="filters">
+              <label class="small-control">Stock: <select id="trade-ticker"></select></label>
+              <label class="small-control">Period: <select id="trade-period">
+                <option value="all">All history</option>
+                <option value="previous" selected>Since previous date</option>
+              </select></label>
+            </div>
+          </div>
+          <div id="trades"></div>
+        </section>
+        <section>
+          <h2>Deposits &amp; withdrawals</h2>
+          <div id="cash-flows"></div>
+        </section>
+      </div>
+    </div>
+    <div>
+      <div class="personal-sections" hidden>
+        <section>
+          <h2>My open positions</h2>
+          <p class="muted note">Close price: the latest closing price on or before the selected date, from the day in
+            Price date. Avg cost and cost basis include purchase fees. Unrealized P&amp;L = market value − cost basis,
+            a gain on paper that changes with the price; realized P&amp;L of sales is in the trade history.</p>
+          <div id="open-positions"></div>
+        </section>
+      </div>
+      <section id="allocation-section">
+        <div class="section-head">
+          <h2 id="allocation-heading">Allocation history</h2>
+          <div id="allocation-toggle" class="small-control" role="group" aria-label="Allocation history" hidden>
+            <button id="show-tracked" type="button" aria-pressed="true">Tracked</button>
+            <button id="show-personal" type="button" aria-pressed="false">Mine</button>
+          </div>
+          <span class="small-control">Stocks: <button id="ticker-filter" type="button"></button></span>
+        </div>
+        <div id="legend" class="legend"></div>
+        <div class="scroll hide-bar" id="chart-scroll"><div id="chart"></div></div>
+        <div class="marks muted">
+          <span><i class="new-mark"></i>new on the selected date</span>
+          <span><i class="closed-mark" aria-hidden="true">&times;</i>closed on the selected date</span>
+        </div>
+        <div class="scroll" id="bar-scroll"><div id="bar-inner"></div></div>
+        <div class="scroll hide-bar" id="history-scroll"><table id="history" class="history-table"></table></div>
+      </section>
+      <div class="personal-sections" hidden>
+        <section>
+          <h2>Value history (USD)</h2>
+          <p class="muted note">Portfolio value is not a return: deposits and withdrawals change it.</p>
+          <div id="value-history"></div>
+        </section>
+        <section>
+          <div class="section-head">
+            <h2>Market prices and my purchases</h2>
+            <label class="small-control">Stock: <select id="price-ticker"></select></label>
+          </div>
+          <p class="muted note">Closing prices (line) and purchase prices without fees (dots), in USD per share.</p>
+          <div id="price-chart"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+  <section id="parse-warnings" hidden></section>
+</main>
+<script>const DATA = /*DATA*/null;</script>
+<script>
+/*SCRIPT*/
+</script>
+</body>
+</html>
