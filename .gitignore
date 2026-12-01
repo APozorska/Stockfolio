@@ -20,3 +20,7 @@ __pycache__/
 # Demo output
 /examples/demo/reports/
 /examples/demo/.work-*/
+
+# Documentation site built by MkDocs and its diagrams, drawn by scripts/draw_diagrams.py
+/site/
+/docs/images/

@@ -1,0 +1,46 @@
+name: docs and demo
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-docs.txt
+      - run: pip install -r requirements-docs.txt
+      # The diagrams are not committed; they are drawn from scripts/draw_diagrams.py for every build.
+      - run: python scripts/draw_diagrams.py
+      # --strict turns broken links and other warnings into errors.
+      - run: mkdocs build --strict
+      # Only the synthetic sample data from examples/demo is used; the report needs no extra packages.
+      - run: python -m stockfolio.run report --demo --output-path site/demo/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

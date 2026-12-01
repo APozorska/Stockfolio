@@ -1,0 +1,62 @@
+site_name: Stockfolio
+site_description: Track your stock portfolio over time and compare it with a tracked model portfolio, in a single offline HTML report.
+site_url: https://apozorska.github.io/Stockfolio/
+repo_url: https://github.com/APozorska/Stockfolio
+repo_name: APozorska/Stockfolio
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  icon:
+    logo: material/chart-line
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - content.action.edit
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+plugins:
+  - search
+  # click a diagram to open it full screen; auto_themed shows only the light or the dark version, as on the page
+  - glightbox:
+      auto_caption: false
+      auto_themed: true
+      zoomable: true
+
+extra_css:
+  - stylesheets/extra.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+nav:
+  - Home: index.md
+  - How it works: how-it-works.md
+  - Guide:
+      - Workspace:
+          - Overview: workspace.md
+          - Tracked data: update-format.md
+          - Personal data: portfolio-csv.md
+      - Report: report.md

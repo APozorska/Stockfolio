@@ -1,0 +1,136 @@
+/* More room for the text and the diagrams than the default 61rem. */
+.md-grid {
+  max-width: 80rem;
+}
+
+.md-typeset .home-demo {
+  margin: 1.2rem 0 1.6rem;
+}
+
+.md-typeset .home-demo p {
+  margin: 0.25rem 0;
+}
+
+.md-typeset .home-demo__link {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.md-typeset .home-demo__link:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+
+.md-typeset .home-demo__description {
+  color: var(--md-default-fg-color--light);
+  font-size: 0.75rem;
+}
+
+.workflow-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 1.5rem 0 2rem;
+}
+
+@media (max-width: 48em) {
+  .workflow-grid {
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  }
+}
+
+.workflow-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-height: 8rem;
+  padding: 0.6rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.5rem;
+  background: var(--md-code-bg-color);
+  color: var(--md-typeset-color);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.workflow-card:hover {
+  border-color: var(--md-accent-fg-color);
+  color: var(--md-typeset-color);
+}
+
+.workflow-card:focus-visible {
+  outline: 0.15rem solid var(--md-accent-fg-color);
+  outline-offset: 0.15rem;
+}
+
+.workflow-card__step {
+  color: var(--md-typeset-a-color);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.workflow-card__description {
+  color: var(--md-default-fg-color--light);
+  font-size: 0.7rem;
+  line-height: 1.5;
+}
+
+.md-typeset details.diagram-legend {
+  width: fit-content;
+  max-width: 100%;
+  font-size: 0.7rem;
+  border-color: var(--md-typeset-a-color);
+}
+
+.md-typeset details.diagram-legend[open] {
+  width: 21rem;
+}
+
+.md-typeset .diagram-legend > p {
+  margin: 0.3rem 0;
+}
+
+.md-typeset .diagram-legend > summary {
+  color: var(--md-typeset-a-color);
+  background-color: var(--md-code-bg-color);
+}
+
+.md-typeset .diagram-legend > summary::before {
+  background-color: currentColor;
+}
+
+/* Dark scheme in the brown colors of the report's dark theme. */
+[data-md-color-scheme="slate"] {
+  --md-hue: 25;
+  --md-default-bg-color: #1b1612;
+  --md-default-fg-color: rgba(242, 235, 228, 0.82);
+  --md-default-fg-color--light: rgba(242, 235, 228, 0.6);
+  --md-default-fg-color--lighter: rgba(242, 235, 228, 0.32);
+  --md-default-fg-color--lightest: rgba(242, 235, 228, 0.12);
+  --md-typeset-color: #f2ebe4;
+  --md-typeset-a-color: #d9b99b;
+  --md-code-bg-color: #2a231e;
+  --md-code-fg-color: #eee7dc;
+  --md-primary-fg-color: #2a231e;
+  --md-primary-fg-color--light: #403a35;
+  --md-primary-fg-color--dark: #1b1612;
+  --md-primary-bg-color: #f2ebe4;
+  --md-primary-bg-color--light: rgba(242, 235, 228, 0.7);
+  --md-accent-fg-color: #f4c679;
+  --md-accent-fg-color--transparent: rgba(244, 198, 121, 0.1);
+  --md-footer-bg-color: #2a231e;
+  --md-footer-bg-color--dark: #1b1612;
+}
+
+[data-md-color-scheme="slate"] .md-typeset .admonition.note {
+  border-color: var(--md-typeset-a-color);
+}
+
+[data-md-color-scheme="slate"] .md-typeset .admonition.note > .admonition-title {
+  background-color: var(--md-code-bg-color);
+}
+
+[data-md-color-scheme="slate"] .md-typeset .admonition.note > .admonition-title::before {
+  background-color: var(--md-typeset-a-color);
+}
