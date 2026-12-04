@@ -111,6 +111,8 @@ Keep custom HTML destinations outside the repository too.
 - [Tracked data](docs/update-format.md): how to prepare and import model portfolio updates.
 - [Personal data](docs/portfolio-csv.md): CSV columns for trades, cash flows and closing prices.
 - [Report](docs/report.md): sections, comparison, rebalancing estimate and warnings.
+- [Contribution standards](.github/STANDARDS.md): branch names, commit messages and Python docstring conventions for contributors and AI agents.
+- [AI-assisted development](docs/ai-workflow.md): Copilot setup, agent roles, skills and example prompts.
 
 ## Tests
 
