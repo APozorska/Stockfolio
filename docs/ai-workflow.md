@@ -41,7 +41,7 @@ The standards are available in the [repository](https://github.com/APozorska/Sto
 
 Select **Coordinator** and describe the change:
 
-> Coordinate a plan for an importer using a synthetic XTB export. Identify missing format details.
+> Coordinate a plan for an importer using a synthetic broker XLSX export. Identify missing format details.
 > Wait for my approval before implementation, then coordinate validation and review.
 
 The Coordinator delegates to the configured specialists in this order:
@@ -95,7 +95,7 @@ or review findings into it.
 
 1. **Planner**
 
-   > Plan an importer for a synthetic XTB export. Do not implement it. Identify the source-format information
+   > Plan an importer for a synthetic broker XLSX export. Do not implement it. Identify the source-format information
    > we still need, unsupported operations, duplicate handling and acceptance criteria for one PR.
 
 2. Review the plan and resolve its open decisions. Select **Developer**.

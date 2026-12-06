@@ -14,14 +14,17 @@ class HtmlReportRenderer:
 
     def render(self, payload: dict) -> str:
         """Return the complete HTML page with `payload` embedded as JSON."""
+        before, data, after = self._parts(payload)
+        return before + data + after
+
+    def _parts(self, payload: dict) -> tuple[str, str, str]:
         template = self._read_asset("template.html")
         # Update text ends up inside <script>, so "<" must not be able to close the tag.
-        data = json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c")
-        return (
-            template.replace("/*STYLE*/", self._read_asset("report.css"), 1)
-            .replace("/*SCRIPT*/", self._read_asset("report.js"), 1)
-            .replace("/*DATA*/null", data, 1)
-        )
+        data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+        template = (template.replace("/*STYLE*/", self._read_asset("report.css"), 1)
+                    .replace("/*SCRIPT*/", self._read_asset("report.js"), 1))
+        before, after = template.split("/*DATA*/null", 1)
+        return before, data, after
 
     def write(self, payload: dict, path: Path, *, protected: Iterable[Path] = ()) -> Path:
         """
@@ -40,8 +43,12 @@ class HtmlReportRenderer:
         """
         if path.resolve() in {item.resolve() for item in protected}:
             raise ValueError(f"Refusing to overwrite input file {path}")
+        before, data, after = self._parts(payload)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(self.render(payload), encoding="utf-8")
+        with path.open("w", encoding="utf-8") as output:
+            output.write(before)
+            output.write(data)
+            output.write(after)
         return path
 
     def _read_asset(self, name: str) -> str:

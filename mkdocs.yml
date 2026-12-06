@@ -53,12 +53,13 @@ markdown_extensions:
 
 nav:
   - Home: index.md
-  - How it works: how-it-works.md
-  - Guide:
-      - Workspace:
-          - Overview: workspace.md
-          - Tracked data: update-format.md
-          - Personal data: portfolio-csv.md
-      - Report: report.md
+  - Data:
+      - Workspace: workspace.md
+      - Tracked data: tracked-data.md
+      - Personal data: personal-data.md
+  - Architecture:
+      - Workflow: how-it-works.md
+      - Database: database.md
+  - Report: report.md
   - Contributing:
       - AI-assisted development: ai-workflow.md
