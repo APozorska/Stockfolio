@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -186,12 +186,17 @@ class Valuator:
             Points for every trade, cash flow, price and extra date, oldest first. A point has no valuation
             when an open position had no closing price. Empty when the ledger starts after `as_of`.
         """
+        return list(self.iter_history(ledger, as_of, extra_dates=extra_dates))
+
+    def iter_history(
+        self, ledger: PortfolioLedger, as_of: date, *, extra_dates: Iterable[date] = ()
+    ) -> Iterator[ValuationPoint]:
+        """Yield valuation points in order without retaining every valued position."""
         ledger_dates = ledger.get_event_dates()
         if not ledger_dates or min(ledger_dates) > as_of:
-            return []
+            return
         start = min(ledger_dates)
         candidates = ledger_dates | self.prices.get_dates() | set(extra_dates) | {as_of}
-        return [
-            ValuationPoint(day, self._try_value(ledger.get_state_at(day)))
-            for day in sorted(day for day in candidates if start <= day <= as_of)
-        ]
+        days = (day for day in candidates if start <= day <= as_of)
+        for state in ledger.iter_states_at(days):
+            yield ValuationPoint(state.as_of, self._try_value(state))

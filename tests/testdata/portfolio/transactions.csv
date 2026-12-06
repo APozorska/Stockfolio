@@ -1,4 +1,0 @@
-execution_id,executed_at,ticker,side,quantity,price_usd,fee_usd
-T001,2026-11-16T15:40:00-05:00,ABC,BUY,10,100.00,1.00
-T002,2026-11-17T10:05:00-05:00,ABC,BUY,5,110.00,1.00
-T003,2026-11-19T11:30:00-05:00,ABC,SELL,6,120.00,1.00

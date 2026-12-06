@@ -21,12 +21,14 @@ THEMES = {
     "light": {
         "text": "#1f2328", "muted": "#57606a", "arrow": "#6e7781", "label_bg": "#ffffff",
         "group_fill": "#f3f4f6", "group_stroke": "#d0d7de", "loop": "#8c959f",
+        "schema_fill": "#f4ede3", "schema_stroke": "#b9a58f",
         "source": "#f57c00", "mine": "#8e24aa", "file": "#78909c", "step": "#1e88e5", "data": "#43a047", "warn": "#d32f2f",
     },
     "dark": {  # the brown dark theme of the report, so the site and the report look alike
         "background": "#1b1612",
         "text": "#f2ebe4", "muted": "#bcb0a6", "arrow": "#a89c92", "label_bg": "#1b1612",
         "group_fill": "#2a231e", "group_stroke": "#403a35", "loop": "#8a7f76",
+        "schema_fill": "#2a231e", "schema_stroke": "#78614f",
         "source": "#f0a35e", "mine": "#d98ca0", "file": "#a8a29e", "step": "#9fb8d6", "data": "#a7d6a5", "warn": "#ef9a9a",
     },
 }
@@ -197,6 +199,7 @@ class Diagram:
             f".l{{font-size:14px;fill:{c['muted']}}}.lbg{{fill:{c['label_bg']}}}"
             f".lc{{font-size:14px;fill:{c['step']}}}.m{{font-size:16px;fill:{c['text']}}}"
             f".group{{fill:{c['group_fill']};stroke:{c['group_stroke']}}}"
+            f".schema{{fill:{c['schema_fill']};stroke:{c['schema_stroke']};stroke-width:1.5}}"
             f".loop{{fill:none;stroke:{c['loop']};stroke-dasharray:6 4}}"
             f".sep{{stroke:{c['loop']};stroke-dasharray:6 4}}"
             f".a{{fill:none;stroke:{c['arrow']};stroke-width:1.3}}.dash{{stroke-dasharray:4 3}}"
@@ -229,7 +232,7 @@ def workspace() -> Diagram:
 
     # the workspace folder: one frame per subfolder, with the files under the names used in the overview
     folders = [
-        ("portfolio/", [("mine", ["MY TRANSACTIONS", "transactions.csv"]), ("mine", ["MY CASH FLOWS", "cash_flows.csv"]),
+        ("portfolio/", [("mine", ["MY PORTFOLIO", "portfolio.sqlite3"]),
                         ("source", ["SHARE PRICES", "prices.csv"])]),
         ("updates/", [("file", ["STORED UPDATES", "raw.jsonl"])]),
         ("reports/", [("file", ["REPORT", "report.html"]), ("file", ["SNAPSHOT", "snapshots.xlsx"]),
@@ -294,7 +297,15 @@ def overview() -> Diagram:
     d.arrow([(txt.right, imp.cy), (imp.x, imp.cy)], "READ")
     saved = d.node("file", c2 + (w2 - fw) / 2, imp.cy - 37, fw, ["STORED UPDATES", "(.jsonl)"])
     d.arrow([(imp.right, imp.cy), (saved.x, imp.cy)], "SAVE")
-    sep = imp.bottom + 24
+    broker_heading = imp.bottom + 44
+    d.text(20, broker_heading, "IMPORT  -  python -m stockfolio.run import-broker FILE", "h", "start")
+    broker, _ = d.group(c1, broker_heading + 36, w1, "IMPORT BROKER",
+                        [("step", ["read_broker_export"]), ("step", ["merge_broker"])])
+    workbook = d.node("source", c0, broker.cy - 37, fw, ["BROKER EXPORT", "(.xlsx)"])
+    database = d.node("mine", c2 + (w2 - fw) / 2, broker.cy - 37, fw, ["MY PORTFOLIO", "(.sqlite3)"])
+    d.arrow([(workbook.right, broker.cy), (broker.x, broker.cy)], "READ")
+    d.arrow([(broker.right, broker.cy), (database.x, broker.cy)], "MERGE")
+    sep = broker.bottom + 24
     d.parts.append(f'<line class="sep" x1="20" y1="{sep}" x2="{WIDTH - 20}" y2="{sep}"/>')
 
     # 1-4: python -m stockfolio.run report
@@ -308,16 +319,15 @@ def overview() -> Diagram:
     tracked, _ = d.group(c1, top + 70, w1, "TRACKED PORTFOLIO",
                          [("step", ["RawUpdateStore"]), ("step", ["UpdateParser"]), ("data", ["TrackedSnapshot"])])
     personal, _ = d.group(c1, tracked.bottom + 24, w1, "PERSONAL PORTFOLIO",
-                          [("step", ["PortfolioCsvStore"]), ("step", ["PortfolioLedger"]), ("data", ["PortfolioState"])])
+                          [("step", ["PortfolioSqliteStore"]), ("step", ["PortfolioLedger"]), ("data", ["PortfolioState"])])
     market, _ = d.group(c1, personal.bottom + 24, w1, "MARKET PRICES",
                         [("step", ["PriceCsvStore"]), ("data", ["PriceBook"])])
 
     # every input of the report is a file, the stored updates included
     stored = d.node("file", c0, tracked.cy - 37, fw, ["STORED UPDATES", "(.jsonl)"])
-    tx = d.node("mine", c0, personal.y + 10, fw, ["MY TRANSACTIONS", "(.csv)"])
-    cf = d.node("mine", c0, personal.bottom - 10 - tx.h, fw, ["MY CASH FLOWS", "(.csv)"])
+    tx = d.node("mine", c0, personal.cy - 37, fw, ["MY PORTFOLIO", "(.sqlite3)"])
     pr = d.node("source", c0, market.cy - tx.h / 2, fw, ["SHARE PRICES", "(.csv)"])
-    for f, target in ((stored, tracked), (tx, personal), (cf, personal), (pr, market)):
+    for f, target in ((stored, tracked), (tx, personal), (pr, market)):
         d.arrow([(f.right, f.cy), (target.x, f.cy)], "LOAD")
 
     group_h = 30 + 2 * node_height("step", 1) + 10 + 11
@@ -351,6 +361,52 @@ def overview() -> Diagram:
     d.arrow([(market.right, lanes[2]), (report.cx, lanes[2]), (report.cx, report.bottom)], "PRICE CHART",
             pos=((comparison.right + report.x) / 2, lanes[2]))
     d.height = max(market.bottom, lanes[2]) + 24
+    return d
+
+
+def import_broker() -> Diagram:
+    """Draw the validated broker import and its optional preview."""
+    d = Diagram(0, name_cls="m")
+    source = d.node("source", 20, 86, 190, ["BROKER EXPORT", "(.xlsx)"])
+    parse, _ = d.group(250, 40, 260, "PARSE AND VALIDATE", [
+        ("step", ["read_broker_export"]),
+        ("data", ["BrokerExport"]),
+    ])
+    merge, _ = d.group(560, 40, 280, "ATOMIC MERGE", [
+        ("step", ["compare operation IDs"]),
+        ("step", ["replay + reconcile"]),
+    ])
+    target = d.node("mine", 910, 86, 200, ["PORTFOLIO", "(.sqlite3)"])
+    d.arrow([(source.right, source.cy), (parse.x, source.cy)], "READ")
+    d.arrow([(parse.right, parse.cy), (merge.x, parse.cy)], "VALIDATED")
+    d.arrow([(merge.right, merge.cy), (target.x, merge.cy)], "COMMIT")
+    d.text(700, merge.bottom + 40, "--dry-run uses a temporary database; errors roll back the import", "m")
+    d.height = merge.bottom + 70
+    return d
+
+
+def portfolio_database() -> Diagram:
+    """Draw the SQLite tables and foreign keys from referenced to referencing tables."""
+    d = Diagram(720, width=1600)
+    # Center the 980-pixel-wide group of tables within the diagram width.
+    left, right = 310, 860
+    operations = d.cls("schema", left, 130, "ledger_operations", ["id TEXT PK", "imported_at TEXT"], w=390)
+    trades = d.cls("schema", right, 110, "trades", [
+        "sequence INTEGER PK", "id TEXT UNIQUE FK", "executed_at TEXT", "trade_date TEXT",
+        "executed_at_utc INTEGER", "ticker TEXT", "side TEXT",
+        "quantity TEXT", "price TEXT", "fee TEXT",
+    ], w=430)
+    cash = d.cls("schema", right, 400, "cash_movements", [
+        "sequence INTEGER PK", "id TEXT UNIQUE FK", "date TEXT", "type TEXT", "amount TEXT",
+    ], w=430)
+    d.cls("schema", left, 395, "import_account", ["id INTEGER PK", "account_hash TEXT UNIQUE"], w=390)
+    operation_id = operations.y + 49
+    cash_id = cash.y + 69
+    bend = (operations.right + right) / 2
+    d.arrow([(operations.right, operation_id), (trades.x, trades.y + 69)])
+    d.arrow([(operations.right, operation_id), (bend, operation_id), (bend, cash_id), (cash.x, cash_id)])
+    d.text(800, 675, "PK = primary key; FK = foreign key; arrows point from PK to FK.", "m")
+    d.text(800, 700, "import_account is checked by the importer and has no foreign keys.", "m")
     return d
 
 
@@ -465,20 +521,18 @@ def tracked_portfolio() -> Diagram:
 
 def personal_portfolio() -> Diagram:
     d = Diagram(0)
-    # both files load into the same store, so they sit above it, side by side, as high as Trade
     y = 30
     fw = file_width(["MY TRANSACTIONS"]) - 6
-    tx = d.node("mine", 20, y, fw, ["MY TRANSACTIONS", "(.csv)"])
-    cf = d.node("mine", tx.right + 14, y, fw, ["MY CASH FLOWS", "(.csv)"])
-    store_spec = ("PortfolioCsvStore", ["trades_path: Path", "cash_flows_path: Path"],
-                  ["load_trades() -> list[Trade]", "load_cash_flows() -> list[CashFlow]"])
+    database = d.node("mine", 20, y, 2 * fw + 14, ["MY PORTFOLIO", "(.sqlite3)"])
+    store_spec = ("PortfolioSqliteStore", ["path: Path"], ["load() -> PortfolioLedger"])
 
     trade_spec = ("Trade", ["execution_id: str", "executed_at: datetime", "ticker: str", "side: str",
                             "quantity: Decimal", "price_usd: Decimal", "fee_usd: Decimal"],
                   ["is_buy -> bool", "trade_date -> date", "amount_usd -> Decimal"])
-    cash_spec = ("CashFlow", ["event_id: str", "date: date", "type: str", "amount_usd: Decimal"], ["signed_amount_usd"])
-    ledger_spec = ("PortfolioLedger", ["_trades: tuple[Trade]", "_cash_flows: tuple[CashFlow]"],
-                   ["from_store(store)", "get_event_dates()", "get_trades_through(as_of)",
+    cash_spec = ("CashMovement", ["event_id: str", "date: date", "type: str", "amount_usd: Decimal"], [])
+    ledger_spec = ("PortfolioLedger", ["_trades: tuple[Trade]", "_cash_flows: tuple[CashMovement]",
+                                      "_cash_events: tuple[CashMovement]"],
+                   ["get_event_dates()", "get_trades_through(as_of)",
                     "get_cash_flows_through(as_of)", "get_state_at(as_of)",
                     "get_realized_pnl_by_sale(as_of)"])
     state_spec = ("PortfolioState", ["as_of: date", "cash_usd: Decimal", "positions: dict[str, PortfolioPosition]",
@@ -486,22 +540,21 @@ def personal_portfolio() -> Diagram:
     position_spec = ("PortfolioPosition", ["quantity: Decimal", "cost_basis_usd: Decimal"], ["average_cost_usd -> Decimal"])
     tw = max(class_width(*spec) for spec in (trade_spec, cash_spec))
     lw = max(class_width(*spec) for spec in (ledger_spec, state_spec, position_spec))
-    # the label to Trade and CashFlow is wider than the two-line one to the ledger, so its gap is wider too
-    room = RIGHT - cf.right - tw - lw
+    # the label to Trade and CashMovement is wider than the two-line one to the ledger, so its gap is wider too
+    room = RIGHT - database.right - tw - lw
     gap = room - 112
 
     h = y + ROW
-    trade = d.cls("data", cf.right + gap, y, *trade_spec, w=tw)
+    trade = d.cls("data", database.right + gap, y, *trade_spec, w=tw)
     cash = d.cls("data", trade.x, trade.bottom + 30, *cash_spec, w=tw)
     ledger = d.cls("step", RIGHT - lw, y, *ledger_spec, w=lw)
-    # the store sits low enough for both of its arrows to run straight: to Trade and to CashFlow
+    # the store sits low enough for both of its arrows to run straight: to Trade and to CashMovement
     out_cash = class_height(*store_spec[1:]) - 24
-    store = d.cls("step", 20, max(tx.bottom + 50, cash.y + ROW - out_cash), *store_spec, w=cf.right - 20)
-    for f in (tx, cf):
-        d.arrow([(f.cx, f.bottom), (f.cx, store.y)], "LOAD")
-    link(d, store, trade, store.y + ROW, "load_trades()")
-    link(d, store, cash, cash.y + ROW, "load_cash_flows()")
-    link(d, trade, ledger, h, "from_store(\nstore)")
+    store = d.cls("step", 20, max(database.bottom + 50, cash.y + ROW - out_cash), *store_spec, w=database.right - 20)
+    d.arrow([(database.cx, database.bottom), (database.cx, store.y)], "LOAD")
+    link(d, store, trade, store.y + ROW, "trade records")
+    link(d, store, cash, cash.y + ROW, "cash records")
+    link(d, trade, ledger, h, "load()")
     lane2 = (trade.right + ledger.x) / 2
     d.arrow([(cash.right, cash.y + ROW), (lane2, cash.y + ROW), (lane2, h + 40), (ledger.x, h + 40)])
 
@@ -719,6 +772,8 @@ DIAGRAMS = {
     "legend": legend,
     "workspace": workspace,
     "overview": overview,
+    "flow-broker-import": import_broker,
+    "portfolio-database": portfolio_database,
     "flow-1-import": import_updates,
     "flow-2-tracked": tracked_portfolio,
     "flow-3-personal": personal_portfolio,

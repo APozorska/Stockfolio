@@ -1,18 +1,18 @@
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 import pytest
 
-from stockfolio.portfolio.csv_store import PortfolioCsvStore
-from stockfolio.portfolio.records import PortfolioPosition, Trade
+from stockfolio.portfolio.records import CashMovement, PortfolioPosition, Trade
 from stockfolio.portfolio.ledger import PortfolioLedger
+from stockfolio.portfolio.sqlite_store import PortfolioSqliteStore
 
 
 @pytest.fixture
 def ledger(testdata_portfolio_dir):
     """Trades and cash flows from `testdata_portfolio_dir`."""
-    store = PortfolioCsvStore(testdata_portfolio_dir / "transactions.csv", testdata_portfolio_dir / "cash_flows.csv")
-    return store.load_trades(), store.load_cash_flows()
+    portfolio = PortfolioSqliteStore(testdata_portfolio_dir / "portfolio.sqlite3").load()
+    return portfolio.get_trades_through(date.max), portfolio.get_cash_flows_through(date.max)
 
 
 def sale(quantity: str, price: str, fee: str, at: str = "2026-11-20T20:00:00-05:00") -> Trade:
@@ -63,3 +63,61 @@ def test_rejects_overselling(ledger):
     portfolio = PortfolioLedger([*trades, sale("10", "100", "0", "2026-11-20T10:00:00-05:00")], [])
     with pytest.raises(ValueError, match="T004: cannot sell 10 ABC; only 9 held"):
         portfolio.get_state_at(date(2026, 11, 20))
+
+
+def test_incremental_states_match_replay_and_preserve_earlier_positions(monkeypatch):
+    trades = [
+        Trade("buy", datetime.fromisoformat("2026-01-02T10:00:00+00:00"),
+              "ABC", "BUY", Decimal("3"), Decimal("10"), Decimal("1")),
+        Trade("sell", datetime.fromisoformat("2026-01-03T10:00:00+00:00"),
+              "ABC", "SELL", Decimal("1"), Decimal("12"), Decimal("1")),
+    ]
+    portfolio = PortfolioLedger(trades, [
+        CashMovement("deposit", date(2026, 1, 1), "DEPOSIT", Decimal("100")),
+        CashMovement("dividend", date(2026, 1, 3), "DIVIDEND", Decimal("0.5")),
+    ])
+    days = [date(2026, 1, 3), date(2026, 1, 1), date(2026, 1, 2), date(2026, 1, 3)]
+    expected = [portfolio.get_state_at(day) for day in sorted(set(days))]
+    monkeypatch.setattr(portfolio, "_replay", lambda day: pytest.fail("unexpected full replay"))
+    states = list(portfolio.iter_states_at(days))
+    assert states == expected
+    assert states[1].positions["ABC"].quantity == Decimal("3")
+    assert states[2].positions["ABC"].quantity == Decimal("2")
+
+
+def test_incremental_states_fall_back_for_crossing_utc_offsets():
+    portfolio = PortfolioLedger([
+        Trade("buy", datetime.fromisoformat("2026-01-02T00:30:00+14:00"),
+              "ABC", "BUY", Decimal("1"), Decimal("10"), Decimal("0")),
+        Trade("sell", datetime.fromisoformat("2026-01-01T23:30:00-12:00"),
+              "ABC", "SELL", Decimal("1"), Decimal("12"), Decimal("0")),
+    ], [])
+    days = [date(2026, 1, 1), date(2026, 1, 2)]
+    with pytest.raises(ValueError, match="cannot sell"):
+        list(portfolio.iter_states_at(days))
+    assert list(portfolio.iter_states_at(days[1:])) == [portfolio.get_state_at(days[1])]
+
+
+def test_incremental_states_preserve_decimal_rounding():
+    portfolio = PortfolioLedger(
+        [Trade("buy", datetime.fromisoformat("2026-01-01T10:00:00+00:00"),
+               "ABC", "BUY", Decimal("1"), Decimal("1"), Decimal("0"))],
+        [CashMovement("deposit", date(2026, 1, 2), "DEPOSIT", Decimal("100000")),
+         CashMovement("small", date(2026, 1, 2), "DEPOSIT", Decimal("1"))],
+    )
+    days = [date(2026, 1, 1), date(2026, 1, 2)]
+    with localcontext() as context:
+        context.prec = 5
+        assert list(portfolio.iter_states_at(days)) == [portfolio.get_state_at(day) for day in days]
+
+
+def test_withdrawal_preserves_legacy_decimal_rounding():
+    day = date(2026, 1, 1)
+    ledger = PortfolioLedger([], [
+        CashMovement("deposit", day, "DEPOSIT", Decimal("10")),
+        CashMovement("withdrawal", day, "WITHDRAWAL", Decimal("-10.456")),
+    ])
+    with localcontext() as context:
+        context.prec = 3
+        assert ledger.get_state_at(day).cash_usd == Decimal("-0.5")
+        assert list(ledger.iter_states_at([day]))[0].cash_usd == Decimal("-0.5")
