@@ -21,7 +21,7 @@ Explore a report built from synthetic sample data.
 - **comparison:** your weight vs the tracked weight, new and closed positions on both sides, and estimated
   whole-share trades that would bring your weights closer to the latest update.
 
-Everything runs locally from CSV and text files. No data is sent anywhere.
+Everything runs locally from broker Excel, SQLite, price CSV and text files. No data is sent anywhere.
 
 !!! note
     Stockfolio is a personal analysis tool, not investment advice. The rebalancing table is an estimate, not an order.
@@ -47,8 +47,9 @@ See [Report](report.md) for examples and output locations.
 
 ## Documentation
 
-- [How it works](how-it-works.md): a step-by-step workflow with diagrams.
 - [Workspace](workspace.md): folders, how the workspace is chosen, what is private.
-- [Tracked data](update-format.md): how to prepare and import model portfolio updates.
-- [Personal data](portfolio-csv.md): CSV columns for trades, cash flows and closing prices.
+- [Tracked data](tracked-data.md): how to prepare and import model portfolio updates.
+- [Personal data](personal-data.md): broker Excel import and closing prices.
+- [Workflow](how-it-works.md): a step-by-step workflow with diagrams.
+- [Database](database.md): SQLite schema, relationships and storage rules.
 - [Report](report.md): sections, comparison, rebalancing estimate and warnings.

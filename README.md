@@ -10,7 +10,7 @@ It turns your trade history and the updates into a single offline HTML report:
 - **comparison:** your weight vs the tracked weight, new and closed positions on both sides, and estimated
   whole-share trades that would bring your weights closer to the latest update.
 
-Everything runs locally from CSV and text files. No data is sent anywhere.
+Everything runs locally from CSV, Excel and text files or a local SQLite database. No data is sent anywhere.
 
 **[Demo report](https://apozorska.github.io/Stockfolio/demo/)**: the report built from the synthetic sample data in
 [examples/demo](examples/demo), regenerated on every push to `main`.  
@@ -20,7 +20,8 @@ Everything runs locally from CSV and text files. No data is sent anywhere.
 
 ## Quick start
 
-Requires Python 3.11 or newer.
+Requires Python 3.11 or newer. Install `requirements.txt` before running commands; pandas and openpyxl are required
+at startup.
 
 ```powershell
 git clone https://github.com/APozorska/Stockfolio.git
@@ -32,7 +33,7 @@ pip install -r requirements.txt
 python -m stockfolio.run report --demo
 ```
 
-Run all commands from the repository folder. `report --demo` runs the whole workflow on synthetic sample data from
+Run all commands from the repository folder. `report --demo` runs the report workflow on synthetic sample data from
 [examples/demo](examples/demo), so you can see how Stockfolio works without using any real or private data. The report
 is saved as `examples\demo\reports\report.html` (ignored by Git); open it in a browser. Demo mode never reads
 `stockfolio.toml` or accesses your own workspace.
@@ -55,9 +56,11 @@ Keep your data in a **workspace** folder outside the repository:
 ```text
 StockfolioData/
 ├── portfolio/
-│   ├── transactions.csv   # every buy and sell
-│   ├── cash_flows.csv     # deposits and withdrawals
+│   ├── portfolio.sqlite3  # broker trades and cash movements
 │   └── prices.csv         # closing prices (optional)
+├── imports/
+│   └── broker/
+│       └── statement.xlsx # example broker export
 ├── updates/
 │   └── raw.jsonl          # written by `import-updates`
 └── reports/
@@ -74,12 +77,19 @@ Then:
 
 ```powershell
 python -m stockfolio.run import-updates weeks.txt               # add updates copied into a text file
+python -m stockfolio.run import-broker --dry-run                # preview the only XLSX in imports/broker/
+python -m stockfolio.run import-broker                          # import after reviewing the preview
+python -m stockfolio.run import-broker "D:\Exports\other.xlsx" --dry-run  # preview an alternate export
 python -m stockfolio.run report                                 # the state for today
 python -m stockfolio.run report --as-of 2026-11-20              # the state on another day
 python -m stockfolio.run report --output-path ..\custom.html    # HTML outside the repository
 python -m stockfolio.run report --excel                         # also write snapshots.xlsx
 python -m stockfolio.run report --archive                       # also save a dated HTML copy
 ```
+
+Preview the broker export before importing it. Read the [broker import guide](docs/personal-data.md#broker-excel-import)
+for supported layouts, first-import requirements and limitations before saving data. Without an explicit path,
+the folder `<workspace>/imports/broker/` must contain exactly one XLSX file. An explicit path overrides this selection.
 
 ### Output files
 
@@ -106,10 +116,11 @@ Keep custom HTML destinations outside the repository too.
 
 ## Documentation
 
-- [How it works](docs/how-it-works.md): interactive workflow overview and detailed diagrams.
 - [Workspace](docs/workspace.md): folders, how the workspace is chosen, what is private.
-- [Tracked data](docs/update-format.md): how to prepare and import model portfolio updates.
-- [Personal data](docs/portfolio-csv.md): CSV columns for trades, cash flows and closing prices.
+- [Tracked data](docs/tracked-data.md): how to prepare and import model portfolio updates.
+- [Personal data](docs/personal-data.md): broker Excel import and closing prices.
+- [Workflow](docs/how-it-works.md): interactive workflow overview and detailed diagrams.
+- [Database](docs/database.md): SQLite schema, relationships and storage rules.
 - [Report](docs/report.md): sections, comparison, rebalancing estimate and warnings.
 - [Contribution standards](.github/STANDARDS.md): branch names, commit messages and Python docstring conventions for contributors and AI agents.
 - [AI-assisted development](docs/ai-workflow.md): Copilot setup, agent roles, skills and example prompts.
@@ -128,9 +139,9 @@ Run the suite from the repository folder:
 python -m pytest
 ```
 
-Tests use small synthetic datasets, including the CSV files in [tests/testdata](tests/testdata).
-Shared fixtures copy those CSV files into a separate temporary workspace for each test, keeping the source data
-unchanged. Temporary files are stored in `.pytest_tmp/`, which Git ignores.
+Tests use small synthetic datasets, including the closing prices in [tests/testdata](tests/testdata).
+Shared fixtures create a SQLite portfolio and copy prices into a separate temporary workspace for each test.
+Temporary files are stored in `.pytest_tmp/`, which Git ignores.
 GitHub Actions runs the suite on every push and pull request.
 
 ## Repository structure
@@ -146,12 +157,15 @@ Stockfolio/
 │   └── images/                 # diagrams, drawn when the site is built (ignored by Git)
 ├── examples/demo/              # synthetic sample data used by `report --demo`, the tests and GitHub Pages
 │   ├── updates.txt             # six weekly updates with DATE: lines
-│   └── portfolio/              # transactions.csv, cash_flows.csv, prices.csv
+│   └── portfolio/              # synthetic XTB-style demo_export.xlsx and prices.csv
+├── notebooks/
+│   └── broker_import.ipynb     # optional Jupyter walkthrough of the broker import on synthetic data
 ├── scripts/
 │   └── draw_diagrams.py        # draws the diagrams of the documentation site
 ├── stockfolio/                 
 │   ├── run.py                  # CLI entry point: parse arguments, dispatch and report errors
 │   ├── cli/                    # command argument definitions and orchestration
+│   │   ├── import_broker.py    # coordinate broker validation and SQLite import
 │   │   ├── import_updates.py   # coordinate update validation, import and user messages
 │   │   └── report.py           # coordinate private/demo inputs, HTML, Excel and archiving
 │   ├── workspace.py            # workspace configuration and input/output file paths
@@ -162,7 +176,15 @@ Stockfolio/
 │   │   └── store.py            # persist raw updates in JSONL and skip duplicates
 │   ├── portfolio/              # personal portfolio accounting and valuation
 │   │   ├── records.py          # trade, cash flow and portfolio state data models
-│   │   ├── csv_store.py        # reads and validates transactions.csv and cash_flows.csv
+│   │   ├── broker_pipeline.py  # broker XLSX import entrypoint and orchestration
+│   │   ├── broker/             # broker Excel import helpers
+│   │   │   ├── workbook.py     # load XLSX sheets into DataFrames
+│   │   │   ├── preprocessing.py # extract metadata and normalize worksheet data
+│   │   │   ├── normalization.py # value normalization helpers for broker fields
+│   │   │   ├── validation.py   # broker business validation
+│   │   │   └── mapping.py      # map validated data to portfolio tables
+│   │   ├── sqlite_store.py     # persist and merge portfolio events
+│   │   ├── schema.sql          # SQLite tables, constraints and indexes
 │   │   ├── ledger.py           # reconstruct holdings, cash and realized P&L on a date
 │   │   └── valuation.py        # market value, weights and unrealized P&L
 │   ├── prices/                 # closing price storage and lookup
@@ -178,7 +200,7 @@ Stockfolio/
 │   │   ├── archive.py          # save timestamped copies of an HTML report
 │   │   └── assets/             # template.html, report.css, report.js
 │   └── utils/                  # shared file and path helpers
-│       ├── csvfile.py          # strict CSV reading shared by portfolio and prices
+│       ├── csvfile.py          # strict CSV reading for closing prices
 │       └── paths.py            # locate the repository root
 ├── tests/                      # unit and CLI integration tests
 │   ├── conftest.py             # shared fixtures that copy test data into a temporary folder
@@ -205,8 +227,9 @@ Created locally and ignored by Git:
 ![Overview](https://apozorska.github.io/Stockfolio/images/overview-light.svg#gh-light-mode-only)
 ![Overview](https://apozorska.github.io/Stockfolio/images/overview-dark.svg#gh-dark-mode-only)
 
-1. **[Import updates](https://apozorska.github.io/Stockfolio/how-it-works/#flow-1-import)**:
-   read dated text updates and save new ones to the workspace.
+1. **Imports**:
+   [updates](https://apozorska.github.io/Stockfolio/how-it-works/#flow-1-import) (flow 1a) save dated text updates;
+   [broker](https://apozorska.github.io/Stockfolio/how-it-works/#flow-broker-import) (flow 1b) saves portfolio operations.
 2. **[Tracked portfolio](https://apozorska.github.io/Stockfolio/how-it-works/#flow-2-tracked)**:
    parse the saved updates into dated portfolio snapshots.
 3. **[Personal portfolio](https://apozorska.github.io/Stockfolio/how-it-works/#flow-3-personal)**:
@@ -220,9 +243,14 @@ Created locally and ignored by Git:
 7. **[Report](https://apozorska.github.io/Stockfolio/how-it-works/#flow-7-report)**:
    write the offline HTML report, with optional Excel export and archiving.
 
-`import-updates FILE` runs step 1  
-`report` runs the available parts of steps 2–7, using tracked updates, your portfolio or both.  
-`report --demo` uses synthetic inputs instead, without accessing your private workspace.
+- `import-updates FILE` runs flow 1a.
+- `import-broker [FILE]` runs flow 1b and imports a supported broker export into SQLite; without `FILE`, it uses
+  the only XLSX file in `<workspace>/imports/broker/`.
+- `report` runs the available parts of steps 2–7, using tracked updates, your portfolio or both.
+- `report --demo` uses synthetic inputs instead, without accessing your private workspace.
+
+The demo creates its SQLite portfolio from synthetic fixtures; it does not demonstrate broker Excel import.
+There is no automatic migration of legacy portfolio CSV files. See [Workspace](docs/workspace.md).
 
 
 ## License

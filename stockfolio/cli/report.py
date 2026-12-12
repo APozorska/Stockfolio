@@ -4,6 +4,8 @@ from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from stockfolio.portfolio.broker_pipeline import read_broker_export
+from stockfolio.portfolio.sqlite_store import PortfolioSqliteStore
 from stockfolio.report.archive import ReportArchive
 from stockfolio.report.builder import ReportBuilder
 from stockfolio.report.excel import ExcelExporter
@@ -14,6 +16,12 @@ from stockfolio.utils.paths import get_repo_root
 from stockfolio.workspace import Workspace
 
 DEMO_AS_OF = date(2026, 10, 14)
+
+
+def _seed_demo(workspace: Workspace, source: Path) -> None:
+    store = PortfolioSqliteStore(workspace.portfolio_database)
+    store.initialize()
+    store.merge_broker(read_broker_export(source))
 
 
 def configure(parser: argparse.ArgumentParser) -> None:
@@ -60,11 +68,16 @@ def run(args: argparse.Namespace) -> None:
         source_workspace = Workspace(demo_dir)
         reports_dir = source_workspace.reports_dir
         updates_file = demo_dir / "updates.txt"
-        protected = (*source_workspace.get_input_files(), updates_file)
+        demo_export = source_workspace.portfolio_dir / "demo_export.xlsx"
+        protected = (*source_workspace.get_input_files(), updates_file, demo_export)
 
         with TemporaryDirectory(prefix=".work-", dir=demo_dir) as work_dir:
             workspace = Workspace(Path(work_dir) / "demo")
-            shutil.copytree(source_workspace.portfolio_dir, workspace.portfolio_dir)
+            shutil.copytree(
+                source_workspace.portfolio_dir, workspace.portfolio_dir,
+                ignore=shutil.ignore_patterns("demo_export.xlsx"),
+            )
+            _seed_demo(workspace, demo_export)
             RawUpdateStore(workspace.updates_file).add(UpdateTextImporter().read(updates_file))
             data = ReportBuilder(workspace, args.as_of or DEMO_AS_OF).build()
     else:

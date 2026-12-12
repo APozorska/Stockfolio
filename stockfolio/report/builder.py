@@ -1,12 +1,14 @@
+from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
+import sqlite3
 
 from stockfolio.analysis.allocation import STALE_DAYS, AllocationComparison, AllocationStatus
 from stockfolio.analysis.rebalance import RebalancePlan
-from stockfolio.portfolio.csv_store import PortfolioCsvStore
 from stockfolio.portfolio.ledger import PortfolioLedger
 from stockfolio.portfolio.records import PortfolioPosition, PortfolioState
+from stockfolio.portfolio.sqlite_store import PortfolioSqliteStore
 from stockfolio.portfolio.valuation import MissingPriceError, Valuator, ValuedPortfolioPosition, ValuedPortfolioState
 from stockfolio.updates.records import TrackedSnapshot
 from stockfolio.updates.parser import UpdateParser
@@ -45,8 +47,16 @@ class _PersonalHistory:
         self.ledger = ledger
         self.prices = prices
         self._valuator = Valuator(prices)
+        self._sec_fee_dates: list[date] = []
+        self._sec_fee_totals: list[Decimal] = []
+        total = Decimal("0")
+        for event in ledger.get_cash_events_through(date.max):
+            if event.type == "SEC_FEE":
+                total += event.amount_usd
+                self._sec_fee_dates.append(event.date)
+                self._sec_fee_totals.append(total)
 
-    def get_figures(self, day: date) -> tuple[dict, ValuedPortfolioState | None]:
+    def get_figures(self, state: PortfolioState) -> tuple[dict, ValuedPortfolioState | None]:
         """
         Return the figures of one day.
 
@@ -54,13 +64,15 @@ class _PersonalHistory:
             The JSON-ready figures and the valuation. Without a closing price for an open position, the
             valuation is None, value fields are None and the figures contain a warning.
         """
-        state = self.ledger.get_state_at(day)
+        day = state.as_of
+        fee_index = bisect_right(self._sec_fee_dates, day)
         figures = {
             "available": False,
             "warning": "",
             "position_count": len(state.positions),
             "cash_usd": self._to_number(state.cash_usd),
             "realized_pnl": self._to_number(state.realized_pnl_usd),
+            "sec_fees": self._to_number(-self._sec_fee_totals[fee_index - 1] if fee_index else Decimal("0")),
             "total_value": None, "stocks_usd": None, "unrealized_pnl": None,
             "stocks_pct": None, "cash_pct": None, "weights": {},
         }
@@ -144,8 +156,13 @@ class _PersonalHistory:
             ],
             "cash_flows": [
                 {"id": flow.event_id, "date": flow.date.isoformat(), "type": flow.type,
-                 "amount": self._to_number(flow.amount_usd)}
+                 "amount": self._to_number(flow.amount_usd.copy_abs())}
                 for flow in self.ledger.get_cash_flows_through(until)
+            ],
+            "cash_events": [
+                {"id": event.event_id, "date": event.date.isoformat(), "type": event.type,
+                 "amount": self._to_number(event.amount_usd)}
+                for event in self.ledger.get_cash_events_through(until)
             ],
         }
 
@@ -158,7 +175,7 @@ class _PersonalHistory:
                 "stocks": self._to_number(point.valuation.stocks_usd),
                 "cash": self._to_number(point.valuation.cash_usd),
             }
-            for point in self._valuator.get_history(self.ledger, until, extra_dates=dates)
+            for point in self._valuator.iter_history(self.ledger, until, extra_dates=dates)
         ]
 
     def get_purchased_prices(self, until: date) -> list[dict]:
@@ -233,15 +250,14 @@ class ReportBuilder:
         Collect the data of every point on the timeline.
 
         Raises:
-            ValueError: The workspace has neither updates nor a portfolio, only one of the two ledger files,
+            ValueError: The workspace has neither updates nor a portfolio, has unsupported legacy CSV files,
                 invalid input files, or no update up to `as_of` without a portfolio.
         """
         snapshots, warnings = self._load_updates()
         personal = self._load_personal()
         if not snapshots and personal is None:
             raise ValueError(
-                f"Nothing to report in {self.workspace.root}: import-updates or add "
-                "portfolio/transactions.csv and portfolio/cash_flows.csv"
+                f"Nothing to report in {self.workspace.root}: import-updates or import-broker"
             )
 
         visible = [snapshot for snapshot in snapshots if snapshot.date <= self.as_of]
@@ -252,6 +268,10 @@ class ReportBuilder:
             raise ValueError(f"No tracked update on or before {self.as_of}")
 
         end = timeline[-1][0]
+        personal_states = (
+            {state.as_of: state for state in personal.ledger.iter_states_at(day for day, _, _ in timeline)}
+            if personal is not None else {}
+        )
         payload = {
             "title": self.workspace.name,
             "generated_at": self.generated_at.strftime("%Y-%m-%d %H:%M"),
@@ -259,7 +279,8 @@ class ReportBuilder:
             "stale_days": STALE_DAYS,
             "has_updates": bool(visible),
             "has_portfolio": personal is not None,
-            "points": [self._build_point(day, snapshot, is_today, personal) for day, snapshot, is_today in timeline],
+            "points": [self._build_point(day, snapshot, is_today, personal, personal_states.get(day))
+                       for day, snapshot, is_today in timeline],
             "ledger": None, "value_history": None, "prices": None,
             "warnings": list(warnings),
         }
@@ -280,13 +301,18 @@ class ReportBuilder:
         workspace = self.workspace
         if not workspace.has_portfolio():
             if workspace.transactions_file.exists() or workspace.cash_flows_file.exists():
-                raise ValueError(f"{workspace.portfolio_dir} needs both transactions.csv and cash_flows.csv")
+                raise ValueError(f"{workspace.portfolio_dir}: legacy portfolio CSV files are no longer supported; "
+                                 "import a complete broker export with import-broker")
             return None
-        ledger = PortfolioLedger.from_store(PortfolioCsvStore(workspace.transactions_file, workspace.cash_flows_file))
+        try:
+            ledger = PortfolioSqliteStore(workspace.portfolio_database).load(until=self.as_of)
+        except sqlite3.Error as exc:
+            raise ValueError(f"Cannot read portfolio database {workspace.portfolio_database}: {exc}") from exc
         return _PersonalHistory(ledger, PriceBook.from_store(PriceCsvStore(workspace.prices_file)))
 
     def _build_point(
-        self, day: date, snapshot: TrackedSnapshot | None, is_today: bool, personal: _PersonalHistory | None
+        self, day: date, snapshot: TrackedSnapshot | None, is_today: bool, personal: _PersonalHistory | None,
+        state: PortfolioState | None,
     ) -> dict:
         point = {
             "date": day.isoformat(), "is_today": is_today,
@@ -294,7 +320,9 @@ class ReportBuilder:
         }
         if personal is None:
             return point
-        point["personal"], valuation = personal.get_figures(day)
+        if state is None:
+            raise ValueError(f"Missing personal portfolio state for {day}")
+        point["personal"], valuation = personal.get_figures(state)
         if snapshot is not None and valuation is not None and valuation.has_positive_value:
             point["comparison"] = personal.compare_with(snapshot, valuation)
         return point

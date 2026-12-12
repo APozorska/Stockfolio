@@ -16,7 +16,8 @@ class Workspace:
     A directory with private inputs and generated reports, kept outside the repository.
 
     Layout:
-        portfolio/  transactions.csv, cash_flows.csv, prices.csv
+        imports/    broker/ XLSX exports
+        portfolio/  portfolio.sqlite3, prices.csv
         updates/    raw.jsonl
         reports/    report.html and optional exports
 
@@ -81,6 +82,14 @@ class Workspace:
         return self.portfolio_dir / "cash_flows.csv"
 
     @property
+    def portfolio_database(self) -> Path:
+        return self.portfolio_dir / "portfolio.sqlite3"
+
+    @property
+    def broker_import_dir(self) -> Path:
+        return self.root / "imports" / "broker"
+
+    @property
     def prices_file(self) -> Path:
         return self.portfolio_dir / "prices.csv"
 
@@ -97,12 +106,23 @@ class Workspace:
         return self.updates_file.is_file()
 
     def has_portfolio(self) -> bool:
-        """Return True when both ledger files exist; prices.csv is optional."""
-        return self.transactions_file.is_file() and self.cash_flows_file.is_file()
+        """Return True when the portfolio database exists; prices.csv is optional."""
+        return self.portfolio_database.is_file()
+
+    def broker_exports(self) -> tuple[Path, ...]:
+        """Return XLSX files directly in the broker import folder, or an empty tuple if it is absent."""
+        try:
+            entries = tuple(self.broker_import_dir.iterdir())
+        except FileNotFoundError:
+            return ()
+        return tuple(sorted(path for path in entries if path.suffix.lower() == ".xlsx" and path.is_file()))
 
     def get_input_files(self) -> tuple[Path, ...]:
         """Return the input files that generated reports must never overwrite."""
-        return self.transactions_file, self.cash_flows_file, self.prices_file, self.updates_file
+        return (
+            *self.broker_exports(), self.transactions_file, self.cash_flows_file, self.portfolio_database,
+            self.prices_file, self.updates_file,
+        )
 
     def __repr__(self) -> str:
         return f"Workspace({str(self.root)!r})"

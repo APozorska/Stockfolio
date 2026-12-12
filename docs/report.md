@@ -61,6 +61,7 @@ The report uses two columns on wide screens and one on narrow screens. Sections 
 - **Trade history:** buys and sells, fees and realized P&L, with filters by stock and period.
   Defaults to **Since previous date**. On the first date, select **All history** to see earlier trades.
 - **Deposits & withdrawals:** cash added to or taken out of your account.
+  When available in a SQLite portfolio, other cash events are shown separately below.
 - **My open positions:** shares held, costs, closing prices, market value, unrealized P&L and weights.
 - **Allocation history:** tracked or personal weights over time as a heat map and chart. Defaults to **Mine**
   when personal data is present, otherwise **Tracked**, with **Stocks: current**. Switch to **all** to include
@@ -68,15 +69,26 @@ The report uses two columns on wide screens and one on narrow screens. Sections 
 - **Value history:** total portfolio, stock and cash values over time.
 - **Market prices and my purchases:** closing prices alongside your purchase prices for one stock.
 
+Trade history, deposits and withdrawals, and other cash events are shown in pages of 20 rows when needed.
+All records remain available; trade totals cover all records matching the selected filters, not only the current page.
+Pagination limits displayed rows, not the size of the HTML file: the report embeds the full history through
+the selected end date.
+
 ## Your portfolio
 
 - **Close price** is the latest closing price in `prices.csv` on or before the selected date; **Price date** shows its
   day. Market value, weights and unrealized P&L use it.
+- **Execution price** comes from the broker trade and is used for purchase cost and sale proceeds. It is not
+  replaced by the closing price, even when both occurred on the same day.
 - **Average cost** and **cost basis** include purchase fees. Sales use the average cost method.
 - **Unrealized P&L** = market value − cost basis of the shares you still hold: a gain on paper that changes with the
   price.
 - **Realized P&L** of a sale = proceeds after fees − average cost of the shares sold; it no longer changes. The trade
   history shows it for every sale, and the summary card adds up all sales through the selected date.
+- SQLite cash events for dividends, interest, taxes and other fees adjust cash on their dates. They are not deposits
+  or withdrawals and do not change sale P&L. A fee included in a trade must not also be recorded as a cash event.
+- SEC fees are recorded as separate cash events rather than allocated to sales. Their cumulative amount is shown
+  through the selected date, and realized P&L excludes them.
 
 ## Comparison
 

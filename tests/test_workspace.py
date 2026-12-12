@@ -1,6 +1,7 @@
 import pytest
 
 from stockfolio.workspace import Workspace
+from stockfolio.portfolio.sqlite_store import PortfolioSqliteStore
 
 
 def test_reads_config(tmp_path):
@@ -45,10 +46,7 @@ def test_has_updates(tmp_path):
 
 
 def test_has_portfolio(tmp_path):
-    """
-    has_portfolio is False with transactions.csv alone, because cash cannot be calculated without
-    cash_flows.csv; it becomes True once both files exist. prices.csv is not required.
-    """
+    """Only a SQLite database provides a portfolio; old CSV files are not used."""
     workspace = Workspace(tmp_path)
     assert not workspace.has_portfolio()
 
@@ -57,4 +55,15 @@ def test_has_portfolio(tmp_path):
     assert not workspace.has_portfolio()
 
     workspace.cash_flows_file.write_text("", encoding="utf-8")
+    assert not workspace.has_portfolio()
+    PortfolioSqliteStore(workspace.portfolio_database).initialize()
     assert workspace.has_portfolio()
+
+
+def test_broker_exports_are_protected_workspace_inputs(tmp_path):
+    workspace = Workspace(tmp_path)
+    workspace.broker_import_dir.mkdir(parents=True)
+    exports = [workspace.broker_import_dir / "first.xlsx", workspace.broker_import_dir / "second.XLSX"]
+    for path in exports:
+        path.write_bytes(b"synthetic")
+    assert all(path in workspace.get_input_files() for path in exports)

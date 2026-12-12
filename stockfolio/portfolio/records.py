@@ -5,16 +5,18 @@ from decimal import Decimal
 ZERO = Decimal("0")
 BUY, SELL = "BUY", "SELL"
 DEPOSIT, WITHDRAWAL = "DEPOSIT", "WITHDRAWAL"
+CASH_FLOW_TYPES = frozenset({DEPOSIT, WITHDRAWAL})
+CASH_EVENT_TYPES = frozenset({"DIVIDEND", "INTEREST", "TAX", "FEE", "SEC_FEE"})
 
 
 @dataclass(frozen=True)
 class Trade:
     """
-    One execution from transactions.csv: a purchase or a sale of shares.
+    One execution: a purchase or a sale of shares.
 
     Attributes:
-        execution_id: Unique ID of the execution in the CSV.
-        executed_at: Execution time with the UTC offset recorded in the CSV.
+        execution_id: Unique ID of the execution.
+        executed_at: Execution time with its recorded UTC offset.
         ticker: Stock symbol in upper case.
         side: "BUY" or "SELL".
         quantity: Number of shares, always positive.
@@ -51,27 +53,21 @@ class Trade:
 
 
 @dataclass(frozen=True)
-class CashFlow:
+class CashMovement:
     """
-    One deposit or withdrawal from cash_flows.csv.
+    One cash movement other than a trade.
 
     Attributes:
-        event_id: Unique ID of the event in the CSV.
-        date: Day of the deposit or withdrawal.
-        type: "DEPOSIT" or "WITHDRAWAL".
-        amount_usd: Amount, always positive; `type` gives the direction.
+        event_id: Unique ID of the movement.
+        date: Calendar day of the movement.
+        type: Deposit, withdrawal, dividend, interest, tax or fee type.
+        amount_usd: Signed amount; positive adds cash and negative removes it.
     """
 
     event_id: str
     date: date
     type: str
     amount_usd: Decimal
-
-    @property
-    def signed_amount_usd(self) -> Decimal:
-        """Positive for a deposit, negative for a withdrawal."""
-        return self.amount_usd if self.type == DEPOSIT else -self.amount_usd
-
 
 @dataclass(frozen=True)
 class PortfolioPosition:
