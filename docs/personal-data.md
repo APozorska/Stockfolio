@@ -44,6 +44,8 @@ stages by calling the same public preprocessing operations as the importer, incl
 them with the parsed export, reconciles open quantities per ticker and
 validates against a temporary empty database. It defaults to the synthetic demo workbook. Detailed display is opt-in:
 raw tables are shown only for the demo, with account values redacted; private raw sheets are never displayed.
+Each sheet's preprocessing steps occupy separate cells; discovered names are assigned before empty rows and
+summary metadata are removed. All columns remain available until summary validation is complete.
 Cleaned and intermediate private data can still be sensitive. From the repository root, install the optional
 notebook dependencies, register the active project environment as a kernel, and start JupyterLab:
 

@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import pandas as pd
 from openpyxl import load_workbook
 
 from stockfolio.portfolio.broker import preprocessing as broker_preprocessing
@@ -33,16 +34,32 @@ def test_broker_notebook_runs_on_synthetic_demo(monkeypatch, show_details):
     monkeypatch.chdir(ROOT)
     monkeypatch.setattr(sys, "path", list(sys.path))
     stage_names = (
-        "discover_sheet_header", "sheet_rows_below_header", "remove_empty_sheet_rows",
+        "discover_sheet_header", "sheet_rows_below_header", "name_sheet_columns", "remove_empty_sheet_rows",
         "remove_sheet_summary", "select_sheet_columns", "add_excel_lines", "strip_sheet_text",
     )
     stage_calls = []
+    named_frames = {}
+    previous_frames = {}
     for name in stage_names:
         original = getattr(broker_preprocessing, name)
 
         def traced_stage(*args, _name=name, _original=original, **kwargs):
             stage_calls.append((_name, args[1]))
-            return _original(*args, **kwargs)
+            if _name == "name_sheet_columns":
+                assert args[0] is previous_frames[args[1]]
+                result = _original(*args, **kwargs)
+                assert result.columns.tolist() == args[2]
+                named_frames[args[1]] = result
+                previous_frames[args[1]] = result
+                return result
+            if _name == "remove_empty_sheet_rows":
+                assert args[0] is named_frames[args[1]]
+            if _name in ("remove_sheet_summary", "select_sheet_columns", "add_excel_lines", "strip_sheet_text"):
+                assert args[0] is previous_frames[args[1]]
+            result = _original(*args, **kwargs)
+            if _name != "discover_sheet_header":
+                previous_frames[args[1]] = result
+            return result
 
         monkeypatch.setattr(broker_preprocessing, name, traced_stage)
     validator_calls = []
@@ -60,12 +77,19 @@ def test_broker_notebook_runs_on_synthetic_demo(monkeypatch, show_details):
     namespace = {"__name__": "__notebook__", "display": lambda *objects, **_: displayed.extend(objects)}
     setup, *stages = _code_cells()
     output = io.StringIO()
+    cell_stage_calls = []
+    cell_displays = []
 
     with contextlib.redirect_stdout(output):
         exec(compile("".join(setup["source"]), "setup cell", "exec"), namespace)
         namespace["show_details"] = show_details
         for number, cell in enumerate(stages, 1):
+            before = len(stage_calls)
+            displayed_before = len(displayed)
             exec(compile("".join(cell["source"]), f"code cell {number}", "exec"), namespace)
+            cell_stage_calls.append(stage_calls[before:])
+            if len(stage_calls) > before and len(stage_calls) - before == 1:
+                cell_displays.append(len(displayed) - displayed_before)
 
     assert namespace["consistent"]
     assert namespace["wrapper_matches"]
@@ -77,6 +101,9 @@ def test_broker_notebook_runs_on_synthetic_demo(monkeypatch, show_details):
         for stage in stage_names
     ]
     assert stage_calls == expected_stages * 3
+    step_cells = [calls for calls in cell_stage_calls if calls]
+    assert step_cells[:len(expected_stages)] == [[stage] for stage in expected_stages]
+    assert cell_displays[:len(expected_stages)] == [int(show_details)] * len(expected_stages)
     assert [name for name, _ in validator_calls] == [
         "validate_open_positions", "validate_closed_positions", "validate_cash_operations",
         "validate_open_positions", "validate_closed_positions", "validate_cash_operations",
@@ -93,8 +120,8 @@ def test_broker_notebook_runs_on_synthetic_demo(monkeypatch, show_details):
     if show_details:
         assert displayed
         for label in (
-            "Synthetic raw sheet:", "temporary stripped cells for header discovery",
-            "rows below header", "empty rows removed", "summary validated and removed",
+            "Synthetic raw sheet:", "temporary stripped cells for header discovery", "Header Excel line:",
+            "rows below header", "all columns named", "empty rows removed", "summary validated and removed",
             "selected and named columns", "Excel line and reset index", "selected text stripped",
             "persistent group and position IDs", "persistent normalized and forward-filled ticker",
             "temporary forward-filled group ticker",
@@ -141,6 +168,9 @@ def test_notebook_never_displays_raw_private_sheets(monkeypatch, tmp_path, show_
     assert "Synthetic raw sheet:" not in shown
     assert namespace["consistent"] and namespace["wrapper_matches"]
     assert bool(displayed) is show_details
+    namespace["safe_display"](pd.DataFrame([[namespace["account"]]], columns=[namespace["account"]]))
+    assert namespace["account"] not in displayed[-1].to_string()
+    assert displayed[-1].columns.tolist() == ["[account redacted]"]
 
 
 def test_broker_notebook_stops_on_consistency_mismatch(monkeypatch):

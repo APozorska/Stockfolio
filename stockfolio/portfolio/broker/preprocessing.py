@@ -153,6 +153,14 @@ def sheet_rows_below_header(sheet: pd.DataFrame, name: str, header_index: object
     return rows
 
 
+def name_sheet_columns(rows: pd.DataFrame, name: str, names: list[str]) -> pd.DataFrame:
+    """Name all columns without altering the source sheet or losing duplicate labels."""
+    rows = rows.copy()
+    rows.columns = names
+    _observe(f"{name}: all columns named", rows, raw=True)
+    return rows
+
+
 def remove_empty_sheet_rows(rows: pd.DataFrame, name: str) -> pd.DataFrame:
     """Remove completely empty rows without changing their indices."""
     rows = rows.loc[rows.map(_is_present).any(axis=1)]
@@ -166,7 +174,7 @@ def remove_sheet_summary(rows: pd.DataFrame, name: str, names: list[str]) -> pd.
 
 
 def select_sheet_columns(rows: pd.DataFrame, name: str, names: list[str]) -> pd.DataFrame:
-    """Select and name the production columns without converting values."""
+    """Select the production columns by position without converting values."""
     columns, _, optional, _ = _sheet_rules(name)
     selected = [column for column in columns + optional if column in names]
     data = rows.iloc[:, [names.index(column) for column in selected]].copy()
@@ -202,6 +210,7 @@ def preprocess_broker_sheets(sheets: dict[str, pd.DataFrame]) -> dict[str, pd.Da
         sheet = sheets[name]
         header, names = discover_sheet_header(sheet, name)
         rows = sheet_rows_below_header(sheet, name, header)
+        rows = name_sheet_columns(rows, name, names)
         rows = remove_empty_sheet_rows(rows, name)
         rows = remove_sheet_summary(rows, name, names)
         data = select_sheet_columns(rows, name, names)

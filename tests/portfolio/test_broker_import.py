@@ -150,6 +150,89 @@ def test_synthetic_demo_realistic_headers_split_fills_and_reconciliation(tmp_pat
     assert duplicates == 0
 
 
+def test_demo_summary_totals_and_complete_records(tmp_path):
+    source = Path(__file__).resolve().parents[2] / "examples/demo/portfolio/demo_export.xlsx"
+    book = load_workbook(source, data_only=True)
+    closed, cash, opened = (book[name] for name in ("Closed Positions", "Cash Operations", "Open Positions"))
+    assert (closed.max_row, cash.max_row, opened.max_row) == (8, 24, 24)
+    for sheet, marker, amount_columns in (
+        (cash, "Total", (6,)), (closed, "Profit/Loss", (11, 12)),
+    ):
+        final = sheet.max_row
+        assert sheet.cell(final, 1).value == marker
+        for col in amount_columns:
+            total = sum((Decimal(str(sheet.cell(row, col).value)) for row in range(6, final)), Decimal(0))
+            assert Decimal(str(sheet.cell(final, col).value)) == total
+        assert all(sheet.cell(final, col).value is None
+                   for col in range(2, sheet.max_column + 1) if col not in amount_columns)
+    assert opened.cell(opened.max_row, 1).value == "2005"
+    book.close()
+
+    book = load_workbook(source)
+    for name in ("Closed Positions", "Cash Operations"):
+        book[name].delete_rows(book[name].max_row)
+    without_summaries = tmp_path / "without-summaries.xlsx"
+    book.save(without_summaries)
+    book.close()
+    assert read_broker_export(source) == read_broker_export(without_summaries)
+    prepared = preprocess_broker_sheets(load_broker_sheets(source))
+    assert prepared["Closed Positions"]["line"].tolist() == [6, 7]
+    assert prepared["Cash Operations"]["line"].tolist() == list(range(6, 24))
+
+
+@pytest.mark.parametrize("variant", ["valid", "extra", "duplicate_summary"])
+def test_named_frames_keep_unselected_duplicate_and_blank_columns_for_summary(paths, variant):
+    path, _, _ = paths
+    workbook(path)
+    book = load_workbook(path)
+    cash = book["Cash Operations"]
+    cash["L2"], cash["M2"] = "unused", "unused"
+    cash["N2"] = None
+    cash["N3"] = "unselected value"
+    cash.append(["Total", None, None, None, None, 93.33])
+    if variant == "extra":
+        cash["N11"] = "unexpected"
+        cash.append(["later"])
+    elif variant == "duplicate_summary":
+        cash["L2"] = "Amount"
+    book.save(path)
+    book.close()
+    sheets = load_broker_sheets(path)
+    events = []
+    context = _observe_stages(lambda label, frame, raw: events.append((label, frame, raw)))
+    if variant == "valid":
+        with context:
+            frames = preprocess_broker_sheets(sheets)
+        assert frames["Cash Operations"]["line"].tolist() == list(range(3, 11))
+    else:
+        expected = "Cash Operations:11: " + (
+            "unexpected data in summary" if variant == "extra" else "duplicate column"
+        )
+        if variant == "duplicate_summary":
+            expected = "Cash Operations:2: duplicate column"
+        with pytest.raises(ValueError, match=re.escape(expected)), context:
+            preprocess_broker_sheets(sheets)
+    if variant != "duplicate_summary":
+        named = next(frame for label, frame, raw in events if label == "Cash Operations: all columns named" and raw)
+        assert named.columns.tolist()[-3:] == ["unused", "unused", ""]
+        assert named.index.tolist() == list(range(2, len(named) + 2))
+
+
+@pytest.mark.parametrize("duplicate", ["Instrument", "Gross Profit"])
+def test_closed_duplicate_summary_column_fails_before_extra_data_and_later_row(paths, duplicate):
+    path, _, _ = paths
+    workbook(path)
+    book = load_workbook(path)
+    closed = book["Closed Positions"]
+    closed["Z2"] = duplicate
+    closed.append(["Profit/Loss", "unexpected"] + [None] * 8 + [2, 2])
+    closed.append(["later"])
+    book.save(path)
+    book.close()
+    with pytest.raises(ValueError, match=r"Closed Positions:4: missing or duplicate summary column"):
+        preprocess_broker_sheets(load_broker_sheets(path))
+
+
 def test_demo_preheader_context_is_ignored_but_accounts_and_lines_are_checked(tmp_path):
     source = Path(__file__).resolve().parents[2] / "examples/demo/portfolio/demo_export.xlsx"
     path = tmp_path / "demo.xlsx"
