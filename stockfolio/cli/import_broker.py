@@ -24,14 +24,12 @@ def run(args: argparse.Namespace) -> None:
     target = workspace.portfolio_database
     batch = read_broker_export(broker_file)
 
-    exists = target.is_file()
-    if exists and not args.dry_run:
+    if args.dry_run:
+        added, duplicates = _preview(workspace, target, batch)
+    elif target.is_file():
         added, duplicates = PortfolioSqliteStore(target).merge_broker(batch)
     else:
-        temporary_parent = _temporary_parent(workspace, target, args.dry_run)
-        added, duplicates = _merge_via_temporary(
-            target, batch, temporary_parent, exists=exists, publish=not args.dry_run,
-        )
+        added, duplicates = _create_database(target, batch)
     action = "Preview" if args.dry_run else "Imported"
     print(f"{action}: {added} new operations, {duplicates} already present; "
           "open quantities by ticker match the snapshot.")
@@ -49,38 +47,41 @@ def _select_broker_file(workspace: Workspace, file: Path | None) -> Path:
     return exports[0]
 
 
-def _temporary_parent(workspace: Workspace, target: Path, dry_run: bool) -> Path:
-    """Return the folder for a temporary database copy.
+def _preview(workspace: Workspace, target: Path, batch: BrokerExport) -> tuple[int, int]:
+    """Merge `batch` into a temporary copy of `target`, or a new database, without changing files.
 
-    Previews require an existing workspace folder and never create directories; imports
-    create the database folder so the result can be hard-linked into place.
+    The copy is created in the workspace folder and always removed. No directories are created.
+
+    Returns:
+        The number of new operations and of operations already present.
+
+    Raises:
+        ValueError: The workspace folder does not exist.
     """
-    if dry_run:
-        if not workspace.root.is_dir():
-            raise ValueError(f"Workspace folder not found: {workspace.root}; create it before preview")
-        return workspace.root
-    target.parent.mkdir(parents=True, exist_ok=True)
-    return target.parent
+    if not workspace.root.is_dir():
+        raise ValueError(f"Workspace folder not found: {workspace.root}; create it before preview")
+    with TemporaryDirectory(prefix="stockfolio-import-", dir=workspace.root) as temp:
+        temporary = PortfolioSqliteStore(Path(temp) / "portfolio.sqlite3")
+        if target.is_file():
+            PortfolioSqliteStore(target).backup_to(temporary.path)
+        else:
+            temporary.initialize()
+        return temporary.merge_broker(batch)
 
 
-def _merge_via_temporary(
-    target: Path, batch: BrokerExport, parent: Path, *, exists: bool, publish: bool,
-) -> tuple[int, int]:
-    """Merge into a temporary copy of `target`, or a new database, and optionally publish it.
+def _create_database(target: Path, batch: BrokerExport) -> tuple[int, int]:
+    """Create `target` containing `batch`, publishing it only after a successful merge.
 
-    The copy is created in `parent` and always removed. Publishing hard-links the merged file
-    to `target`, which must not exist yet.
+    The database is built in a temporary folder beside `target`, then hard-linked into place;
+    `target` must not exist yet. Missing parent folders are created.
 
     Returns:
         The number of new operations and of operations already present.
     """
-    with TemporaryDirectory(prefix="stockfolio-import-", dir=parent) as temp:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="stockfolio-import-", dir=target.parent) as temp:
         temporary = PortfolioSqliteStore(Path(temp) / "portfolio.sqlite3")
-        if exists:
-            PortfolioSqliteStore(target).backup_to(temporary.path)
-        else:
-            temporary.initialize()
+        temporary.initialize()
         added, duplicates = temporary.merge_broker(batch)
-        if publish:
-            os.link(temporary.path, target)
+        os.link(temporary.path, target)
     return added, duplicates

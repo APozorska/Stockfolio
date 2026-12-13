@@ -13,6 +13,7 @@ from stockfolio.portfolio.broker.normalization import (
     normalize_ticker,
     parse_time_utc,
 )
+from stockfolio.portfolio.broker.preprocessing import _observe, _observer
 
 
 def _reject_invalid(data: pd.DataFrame, invalid: pd.Series, sheet: str, message: str) -> None:
@@ -64,6 +65,7 @@ def validate_open_positions(data: pd.DataFrame, registry: _PositionTickerRegistr
 
     data["group"] = is_group.cumsum()
     data["position_id"] = data["Instrument/Position"].map(lambda value: str(value or "").strip())
+    _observe("Open Positions: persistent group and position IDs", data)
     position_ids = data.loc[~is_group, "position_id"]
     duplicates = position_ids.duplicated().reindex(data.index, fill_value=False)
     _reject_invalid(data, ~is_group & (data["position_id"].eq("") | duplicates),
@@ -73,7 +75,10 @@ def validate_open_positions(data: pd.DataFrame, registry: _PositionTickerRegistr
     data.loc[has_ticker, "ticker"] = data.loc[has_ticker].apply(
         lambda row: normalize_ticker(row["Ticker"], f"{sheet_name}:{row['line']}"), axis=1,
     )
+    _observe("Open Positions: persistent normalized ticker before forward-fill", data)
     group_ticker = data["ticker"].where(is_group).ffill()
+    if _observer.get() is not None:
+        _observe("Open Positions: temporary forward-filled group ticker", group_ticker.to_frame("group_ticker"))
     missing_ticker = ~has_ticker & group_ticker.isna()
     mismatched_ticker = has_ticker & group_ticker.notna() & data["ticker"].ne(group_ticker)
     _reject_invalid(data, ~is_group & (missing_ticker | mismatched_ticker),
@@ -81,12 +86,15 @@ def validate_open_positions(data: pd.DataFrame, registry: _PositionTickerRegistr
     _reject_invalid(data, ~is_group & data["group"].eq(0) & category.ne("STOCK"),
                     sheet_name, "position must identify a stock")
     data["ticker"] = data["ticker"].where(has_ticker, group_ticker)
+    _observe("Open Positions: persistent normalized and forward-filled ticker", data)
 
     positions = data.loc[~is_group].copy()
+    _observe("Open Positions: persistent detail rows", positions)
     if not positions.empty:
         positions["quantity"] = positions.apply(
             lambda row: decimal_value(row["Volume"], f"{sheet_name}:{row['line']} volume"), axis=1,
         )
+        _observe("Open Positions: persistent Decimal quantities", positions)
         _reject_invalid(positions, positions["quantity"].le(Decimal("0")), sheet_name, "volume must be positive")
         positions.apply(
             lambda row: registry.remember(row["position_id"], row["ticker"], f"{sheet_name}:{row['line']}"),
@@ -105,6 +113,7 @@ def validate_open_positions(data: pd.DataFrame, registry: _PositionTickerRegistr
             groups.loc[has_expected, "expected"] = groups.loc[has_expected].apply(
                 lambda row: decimal_value(row["Volume"], f"{sheet_name}:{row['line']}"), axis=1,
             )
+        _observe("Open Positions: temporary group totals and expected volumes", groups)
         _reject_invalid(groups, groups["total"].isna() | (has_expected & groups["total"].ne(groups["expected"])),
                         sheet_name, "position group does not match its detail rows")
     return positions
@@ -130,6 +139,7 @@ def validate_closed_positions(
     data["ticker"] = data.apply(
         lambda row: normalize_ticker(row["Ticker"], f"{sheet_name}:{row['line']}"), axis=1,
     )
+    _observe("Closed Positions: persistent normalized ticker", data)
     for name in ("Commission", "Swap", "Rollover", "Open Conversion Rate", "Close Conversion Rate"):
         present = ~data[name].isin([None, ""])
         if not present.any():
@@ -137,21 +147,34 @@ def validate_closed_positions(
         values = data.loc[present].apply(
             lambda row: decimal_value(row[name], f"{sheet_name}:{row['line']} {name}"), axis=1,
         )
+        if _observer.get() is not None:
+            _observe(f"Closed Positions: temporary Decimal {name} check", values.to_frame(name))
         expected = 0 if name in {"Commission", "Swap", "Rollover"} else 1
         message = f"nonzero {name} is not supported" if expected == 0 else "currency conversion is not supported"
         _reject_invalid(data.loc[present], values.ne(expected), sheet_name, message)
     for name in ("Volume", "Open Price", "Close Price"):
         values = data.apply(lambda row: decimal_value(row[name], f"{sheet_name}:{row['line']} {name}"), axis=1)
+        if _observer.get() is not None:
+            _observe(f"Closed Positions: temporary Decimal {name} check", values.to_frame(name))
         _reject_invalid(data, values.le(Decimal("0")), sheet_name, f"{name} must be positive")
+
+    observed_times = [] if _observer.get() is not None else None
 
     def valid_times(row: pd.Series) -> bool:
         """Return whether the position's UTC times are ordered within the snapshot."""
         label = f"{sheet_name}:{row['line']}"
         opened = parse_time_utc(row["Open Time (UTC)"], f"{label} open time")
         closed = parse_time_utc(row["Close Time (UTC)"], f"{label} close time")
+        if observed_times is not None:
+            observed_times.append((row["line"], opened, closed))
         return opened <= closed <= snapshot_at
 
-    _reject_invalid(data, ~data.apply(valid_times, axis=1), sheet_name, "invalid closed position times")
+    invalid_times = ~data.apply(valid_times, axis=1)
+    if observed_times is not None:
+        _observe("Closed Positions: temporary parsed UTC times", pd.DataFrame(
+            observed_times, columns=["line", "opened", "closed"], dtype=object,
+        ))
+    _reject_invalid(data, invalid_times, sheet_name, "invalid closed position times")
     data.apply(
         lambda row: registry.remember(str(row["Position ID"]).strip(), row["ticker"], f"{sheet_name}:{row['line']}"),
         axis=1,
@@ -186,7 +209,10 @@ def validate_cash_operations(
         _reject_invalid(data, invalid, sheet_name, f"{kind} must not have a position ID")
     parsed = data.apply(lambda row: _validate_cash_operation(row, snapshot_at, registry), axis=1)
     parsed_columns = pd.DataFrame(parsed.tolist(), index=data.index, dtype=object)
-    return pd.concat([data, parsed_columns], axis=1)
+    _observe("Cash Operations: persistent parsed UTC times, Decimal amounts and comment fields", parsed_columns)
+    result = pd.concat([data, parsed_columns], axis=1)
+    _observe("Cash Operations: persistent parsed columns joined", result)
+    return result
 
 
 def _validate_cash_operation(
@@ -212,6 +238,10 @@ def _validate_cash_operation(
     if when > snapshot_at:
         raise ValueError(f"{label}: event is later than the open-position snapshot")
     amount = decimal_value(row["Amount"], f"{label} amount")
+    if _observer.get() is not None:
+        _observe("Cash Operations: temporary row UTC time and Decimal amount", pd.DataFrame(
+            [{"line": row["line"], "executed_at": when, "amount_usd": amount}], dtype=object,
+        ))
     if not amount:
         raise ValueError(f"{label}: amount must be nonzero")
     parsed = {
@@ -225,7 +255,12 @@ def _validate_cash_operation(
         "movement_type": None,
     }
     if kind in {"Stock purchase", "Stock sell"}:
-        parsed.update(_parse_trade(row, label, kind, amount))
+        trade = _parse_trade(row, label, kind, amount)
+        if _observer.get() is not None:
+            _observe("Cash Operations: persistent parsed trade comment fields", pd.DataFrame(
+                [{"line": row["line"], **trade}], dtype=object,
+            ))
+        parsed.update(trade)
         return parsed
     if kind == "Transfer":
         parsed["movement_type"] = "DEPOSIT" if amount > 0 else "WITHDRAWAL"
@@ -234,8 +269,14 @@ def _validate_cash_operation(
     event_date = when.date()
     if kind == "SEC fee":
         event_date = _parse_sec_fee(row, label, position_id, when, registry)
+        if _observer.get() is not None:
+            _observe("Cash Operations: persistent SEC fee comment sale date", pd.DataFrame(
+                [{"line": row["line"], "event_date": event_date}], dtype=object,
+            ))
     if kind in {"Dividend", "Withholding tax"}:
         _check_income_comment(row, label, position_id, registry)
+        if _observer.get() is not None:
+            _observe("Cash Operations: temporary income comment validation", row.to_frame().T)
     parsed["event_date"] = event_date
     parsed["movement_type"] = CASH_TYPES[kind]
     return parsed

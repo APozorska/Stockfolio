@@ -2,10 +2,12 @@ import contextlib
 import io
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 
 import pytest
+from openpyxl import load_workbook
 
 from stockfolio.portfolio.broker import validation as broker_validation
 
@@ -71,12 +73,19 @@ def test_broker_notebook_runs_on_synthetic_demo(monkeypatch, show_details):
     assert namespace["batch"].account not in shown
     if show_details:
         assert displayed
-        for name in (
-            "open_prepared", "closed_prepared", "cash_prepared", "open_validated", "positions",
-            "closed_validated", "operations", "open_positions", "trade_table", "cash_table",
-            "reconciliation",
+        for label in (
+            "Synthetic raw sheet:", "temporary stripped cells for header discovery",
+            "rows below header", "empty rows removed", "summary validated and removed",
+            "selected and named columns", "Excel line and reset index", "selected text stripped",
+            "persistent group and position IDs", "persistent normalized and forward-filled ticker",
+            "temporary forward-filled group ticker",
+            "persistent Decimal quantities", "temporary group totals and expected volumes",
+            "temporary Decimal", "temporary parsed UTC times",
+            "temporary row UTC time and Decimal amount", "persistent parsed trade comment fields",
+            "persistent parsed columns joined",
         ):
-            assert any(item is namespace[name] for item in displayed)
+            assert label in text
+        assert "[account redacted]" in shown
     else:
         assert displayed == []
         assert not any(character.isdigit() for character in text)
@@ -84,6 +93,35 @@ def test_broker_notebook_runs_on_synthetic_demo(monkeypatch, show_details):
         tickers = set(batch.open_quantities_by_ticker) | {trade.ticker for trade in batch.trades}
         assert tickers
         assert not [ticker for ticker in tickers if re.search(rf"\b{re.escape(ticker)}\b", text)]
+
+
+@pytest.mark.parametrize("show_details", [False, True])
+def test_notebook_never_displays_raw_private_sheets(monkeypatch, tmp_path, show_details):
+    source = tmp_path / "synthetic-private-path.xlsx"
+    shutil.copyfile(ROOT / "examples" / "demo" / "portfolio" / "demo_export.xlsx", source)
+    book = load_workbook(source)
+    for sheet in book:
+        sheet.cell(1, sheet.max_column + 1, "RAW-METADATA-SENTINEL")
+    book.save(source)
+    book.close()
+    monkeypatch.setenv("STOCKFOLIO_BROKER_XLSX", str(source))
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    displayed = []
+    namespace = {"__name__": "__notebook__", "display": lambda *items, **_: displayed.extend(items)}
+    setup, *stages = _code_cells()
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output):
+        exec(compile("".join(setup["source"]), "setup", "exec"), namespace)
+        namespace["show_details"] = show_details
+        for cell in stages:
+            exec(compile("".join(cell["source"]), "stage", "exec"), namespace)
+    shown = output.getvalue() + "".join(frame.to_string() for frame in displayed)
+    assert "RAW-METADATA-SENTINEL" not in shown
+    assert namespace["account"] not in shown
+    assert "Synthetic raw sheet:" not in shown
+    assert namespace["consistent"] and namespace["wrapper_matches"]
+    assert bool(displayed) is show_details
 
 
 def test_broker_notebook_stops_on_consistency_mismatch(monkeypatch):

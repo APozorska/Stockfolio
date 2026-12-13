@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, Inexact, localcontext
 from pathlib import Path
 import sqlite3
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import replace
 import re
 from zipfile import ZipFile
@@ -13,8 +13,11 @@ from openpyxl import Workbook, load_workbook
 from stockfolio.cli import import_broker
 from stockfolio.portfolio.broker.mapping import aggregate_open_positions, map_cash_operations
 from stockfolio.portfolio.broker.normalization import parse_time_utc
-from stockfolio.portfolio.broker.preprocessing import extract_broker_metadata, preprocess_broker_sheets
-from stockfolio.portfolio.broker.validation import validate_broker_sheets
+from stockfolio.portfolio.broker.preprocessing import _observe_stages, extract_broker_metadata, preprocess_broker_sheets
+from stockfolio.portfolio.broker.validation import (
+    _PositionTickerRegistry, validate_broker_sheets, validate_cash_operations, validate_closed_positions,
+    validate_open_positions,
+)
 from stockfolio.portfolio.broker.workbook import load_broker_sheets
 from stockfolio.portfolio.broker_pipeline import BrokerExport, read_broker_export
 from stockfolio.portfolio.ledger import PortfolioLedger
@@ -287,6 +290,91 @@ def test_final_broker_summaries_do_not_create_portfolio_operations(paths):
     assert state.positions["ABC"].quantity == Decimal("1")
     assert state.cash_usd == Decimal("93.33")
     assert state.realized_pnl_usd == Decimal("2")
+
+
+def test_observed_stages_preserve_frames_and_expose_real_transformations(paths):
+    path, _, _ = paths
+    workbook(path)
+    book = load_workbook(path)
+    cash = book["Cash Operations"]
+    cash.insert_rows(3)
+    cash["G4"] = "  1  "
+    cash.append(["Total", None, None, None, None, 456])
+    book["Closed Positions"].append(["Profit/Loss"] + [None] * 9 + [123, 123])
+    book.save(path)
+    book.close()
+    sheets = load_broker_sheets(path)
+    _, raw_snapshot = extract_broker_metadata(sheets)
+    snapshot = parse_time_utc(raw_snapshot, "snapshot")
+    events = []
+    with _observe_stages(lambda label, frame, raw: events.append((label, frame, raw))):
+        observed = preprocess_broker_sheets(sheets)
+        positions, operations = validate_broker_sheets({name: frame.copy() for name, frame in observed.items()}, snapshot)
+    plain = preprocess_broker_sheets(sheets)
+    plain_positions, plain_operations = validate_broker_sheets(
+        {name: frame.copy() for name, frame in plain.items()}, snapshot,
+    )
+    assert all(observed[name].equals(plain[name]) for name in plain)
+    assert positions.equals(plain_positions) and operations.equals(plain_operations)
+    stages = {label: frame for label, frame, _ in events}
+    assert "Cash Operations: persistent SEC fee comment sale date" in stages
+    assert "Cash Operations: temporary income comment validation" in stages
+    assert len(stages["Cash Operations: rows below header"]) == 10
+    assert len(stages["Cash Operations: empty rows removed"]) == 9
+    assert len(stages["Cash Operations: summary validated and removed"]) == 8
+    assert stages["Cash Operations: selected and named columns"].iloc[0]["ID"] == "  1  "
+    assert stages["Cash Operations: Excel line and reset index"].iloc[0]["line"] == 4
+    assert observed["Cash Operations"].iloc[0]["ID"] == "1"
+    assert positions.iloc[0]["ticker"] == "ABC"
+    assert type(positions.iloc[0]["quantity"]) is Decimal
+    assert type(operations.iloc[0]["amount_usd"]) is Decimal
+    assert operations.iloc[0]["executed_at"].utcoffset() == timedelta(0)
+    assert "total" not in positions.columns
+    assert "opened" not in plain["Closed Positions"].columns
+
+
+@pytest.mark.parametrize(("variant", "expected"), [
+    ("duplicate_position", "missing or duplicate position ID"),
+    ("conflict", "position ID refers to different tickers"),
+    ("duplicate_id_and_type", "duplicate ID"),
+    ("unsupported", "unsupported operation"),
+    ("currency", "currency is not USD"),
+])
+def test_observation_preserves_first_error_mutations_and_registry(paths, variant, expected):
+    path, _, _ = paths
+    workbook(path)
+    book = load_workbook(path)
+    if variant == "duplicate_position":
+        book["Open Positions"].append(["position-1", None, None, "BUY", 1])
+    elif variant == "conflict":
+        book["Cash Operations"]["C4"] = "DEF.US"
+    elif variant == "duplicate_id_and_type":
+        book["Cash Operations"]["G4"] = "1"
+        book["Cash Operations"]["A3"] = "Unsupported"
+    elif variant == "unsupported":
+        book["Cash Operations"]["A3"] = "Unsupported"
+    else:
+        book["Cash Operations"]["K2"] = "Currency"
+        book["Cash Operations"]["K3"] = "EUR"
+    book.save(path)
+    book.close()
+    sheets = load_broker_sheets(path)
+    _, raw_snapshot = extract_broker_metadata(sheets)
+    snapshot = parse_time_utc(raw_snapshot, "snapshot")
+    outcomes = []
+    for observe in (False, True):
+        frames = preprocess_broker_sheets(sheets)
+        registry = _PositionTickerRegistry()
+        context = _observe_stages(lambda *_: None) if observe else nullcontext()
+        with pytest.raises(ValueError) as error, context:
+            validate_open_positions(frames["Open Positions"], registry)
+            validate_closed_positions(frames["Closed Positions"], snapshot, registry)
+            validate_cash_operations(frames["Cash Operations"], snapshot, registry)
+        outcomes.append((str(error.value), frames, dict(registry._position_tickers)))
+    assert expected in outcomes[0][0]
+    assert outcomes[0][0] == outcomes[1][0]
+    assert outcomes[0][2] == outcomes[1][2]
+    assert all(outcomes[0][1][name].equals(outcomes[1][1][name]) for name in frames)
 
 
 @pytest.mark.parametrize("sheet_name", ["Closed Positions", "Cash Operations"])

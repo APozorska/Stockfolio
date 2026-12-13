@@ -1,6 +1,31 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+from collections.abc import Callable, Iterator
+
 import pandas as pd
+
+
+_observer: ContextVar[Callable[[str, pd.DataFrame, bool], None] | None] = ContextVar(
+    "broker_stage_observer", default=None,
+)
+
+
+@contextmanager
+def _observe_stages(callback: Callable[[str, pd.DataFrame, bool], None]) -> Iterator[None]:
+    """Observe copies of intermediate frames without changing production results."""
+    token = _observer.set(callback)
+    try:
+        yield
+    finally:
+        _observer.reset(token)
+
+
+def _observe(label: str, frame: pd.DataFrame, raw: bool = False) -> None:
+    callback = _observer.get()
+    if callback is not None:
+        callback(label, frame.copy(deep=True), raw)
 
 
 def _is_present(value: object) -> bool:
@@ -43,32 +68,12 @@ def extract_broker_metadata(sheets: dict[str, pd.DataFrame]) -> tuple[str, objec
     return accounts[0], snapshot_value
 
 
-def _preprocess_sheet(
-    sheet: pd.DataFrame,
-    name: str,
-    columns: tuple[str, ...],
-    text_columns: tuple[str, ...],
-    optional: tuple[str, ...] = (),
-    *,
-    summary: tuple[str, str, tuple[str, ...]] | None = None,
-) -> pd.DataFrame:
-    """Extract and clean a sheet's data rows while retaining Excel row numbers.
-
-    Args:
-        sheet: Raw worksheet with zero-based row indices matching the Excel row order.
-        name: Worksheet name used in errors.
-        columns: Required headers.
-        text_columns: Columns whose text values are stripped.
-        optional: Additional headers to include when present.
-        summary: Optional marker column, marker text and permitted value columns.
-
-    Returns:
-        Selected data with a one-based Excel row number in the `line` column.
-
-    Raises:
-        ValueError: Required or summary columns are missing or duplicated, or a summary is malformed.
-    """
+def _find_header(
+    sheet: pd.DataFrame, name: str, columns: tuple[str, ...], optional: tuple[str, ...],
+) -> tuple[object, list[str]]:
+    """Find the first matching header and reject duplicate selected columns."""
     headers = sheet.map(lambda value: str(value).strip() if value is not None else "")
+    _observe(f"{name}: temporary stripped cells for header discovery", headers, raw=True)
     matching_rows = pd.Series(True, index=sheet.index)
     for column in columns:
         matching_rows &= headers.eq(column).any(axis=1)
@@ -78,9 +83,13 @@ def _preprocess_sheet(
     names = headers.loc[header_index].tolist()
     if any(names.count(column) > 1 for column in columns + optional):
         raise ValueError(f"{name}:{header_index + 1}: duplicate column")
+    return header_index, names
 
-    rows = sheet.loc[header_index + 1:]
-    rows = rows.loc[rows.map(_is_present).any(axis=1)]
+
+def _remove_summary(
+    rows: pd.DataFrame, name: str, names: list[str], summary: tuple[str, str, tuple[str, ...]] | None,
+) -> pd.DataFrame:
+    """Validate and remove an optional final summary without interpreting its values."""
     if summary is not None:
         marker_column, marker, allowed_columns = summary
         if marker_column in names:
@@ -103,40 +112,87 @@ def _preprocess_sheet(
                 if not after.empty:
                     raise ValueError(f"{name}:{after.index[0] + 1}: data after summary")
                 rows = rows.loc[rows.index < summary_index]
+    _observe(f"{name}: summary validated and removed", rows, raw=True)
+    return rows
 
+
+def _select_columns(
+    rows: pd.DataFrame, name: str, names: list[str], columns: tuple[str, ...], optional: tuple[str, ...],
+) -> pd.DataFrame:
     selected = [column for column in columns + optional if column in names]
     data = rows.iloc[:, [names.index(column) for column in selected]].copy()
     data.columns = selected
+    _observe(f"{name}: selected and named columns", data)
     data.insert(0, "line", data.index + 1)
     data = data.reset_index(drop=True)
+    _observe(f"{name}: Excel line and reset index", data)
+    return data
+
+
+def _strip_text(data: pd.DataFrame, name: str, text_columns: tuple[str, ...]) -> pd.DataFrame:
     if not data.empty:
         for column in text_columns:
             if column in data.columns:
                 mask = data[column].map(lambda value: isinstance(value, str))
                 data.loc[mask, column] = data.loc[mask, column].str.strip()
+    _observe(f"{name}: selected text stripped", data)
     return data
 
 
-def preprocess_broker_sheets(sheets: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
-    """Extract sheet rows and normalize text without converting financial values."""
-    return {
-        "Open Positions": _preprocess_sheet(
-            sheets["Open Positions"], "Open Positions",
+def _preprocess_sheet(
+    sheet: pd.DataFrame,
+    name: str,
+    columns: tuple[str, ...],
+    text_columns: tuple[str, ...],
+    optional: tuple[str, ...] = (),
+    *,
+    summary: tuple[str, str, tuple[str, ...]] | None = None,
+) -> pd.DataFrame:
+    """Extract and clean a sheet's data rows while retaining Excel row numbers.
+
+    The input indices correspond to zero-based Excel rows. Invalid headers or summary
+    rows raise ValueError. Financial values are not converted.
+    """
+    header_index, names = _find_header(sheet, name, columns, optional)
+    rows = sheet.loc[header_index + 1:]
+    _observe(f"{name}: rows below header", rows, raw=True)
+    rows = rows.loc[rows.map(_is_present).any(axis=1)]
+    _observe(f"{name}: empty rows removed", rows, raw=True)
+    rows = _remove_summary(rows, name, names, summary)
+    data = _select_columns(rows, name, names, columns, optional)
+    return _strip_text(data, name, text_columns)
+
+
+def _prepare_named_sheet(sheets: dict[str, pd.DataFrame], name: str) -> pd.DataFrame:
+    """Apply the production column and summary rules for one sheet."""
+    if name == "Open Positions":
+        return _preprocess_sheet(
+            sheets[name], name,
             ("Instrument/Position", "Ticker", "Category", "Type", "Volume"),
             ("Instrument/Position", "Ticker", "Category", "Type"),
-        ),
-        "Closed Positions": _preprocess_sheet(
-            sheets["Closed Positions"], "Closed Positions",
+        )
+    if name == "Closed Positions":
+        return _preprocess_sheet(
+            sheets[name], name,
             ("Ticker", "Category", "Type", "Volume", "Open Price", "Open Time (UTC)", "Close Price",
              "Close Time (UTC)", "Commission", "Swap", "Rollover", "Open Conversion Rate",
              "Close Conversion Rate", "Position ID"),
             ("Ticker", "Category", "Type", "Position ID"),
             summary=("Instrument", "Profit/Loss", ("Profit/Loss", "Gross Profit")),
-        ),
-        "Cash Operations": _preprocess_sheet(
-            sheets["Cash Operations"], "Cash Operations",
+        )
+    if name == "Cash Operations":
+        return _preprocess_sheet(
+            sheets[name], name,
             ("Type", "Ticker", "Category", "Time", "Amount", "ID", "Comment", "Position ID"),
             ("Type", "Ticker", "Category", "ID", "Comment", "Position ID", "Currency"),
             ("Currency",), summary=("Type", "Total", ("Amount",)),
-        ),
+        )
+    raise KeyError(name)
+
+
+def preprocess_broker_sheets(sheets: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+    """Extract sheet rows and normalize text without converting financial values."""
+    return {
+        name: _prepare_named_sheet(sheets, name)
+        for name in ("Open Positions", "Closed Positions", "Cash Operations")
     }

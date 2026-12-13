@@ -39,9 +39,11 @@ python -m stockfolio.run import-broker
 python -m stockfolio.run import-broker "D:\Exports\other.xlsx" --dry-run
 ```
 
-For interactive exploration, the notebook `notebooks/broker_import.ipynb` shows each import stage using the production
-functions, checks the stages against the parsed export, reconciles open quantities per ticker and validates against a
-temporary empty database. It defaults to the synthetic demo workbook. From the repository root, install the optional
+For interactive exploration, the notebook `notebooks/broker_import.ipynb` shows the production cleaning and validation
+stages, including temporary checks, compares them with the parsed export, reconciles open quantities per ticker and
+validates against a temporary empty database. It defaults to the synthetic demo workbook. Detailed display is opt-in:
+raw tables are shown only for the demo, with account values redacted; private raw sheets are never displayed.
+Cleaned and intermediate private data can still be sensitive. From the repository root, install the optional
 notebook dependencies, register the active project environment as a kernel, and start JupyterLab:
 
 ```powershell
