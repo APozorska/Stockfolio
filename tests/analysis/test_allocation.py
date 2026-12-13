@@ -4,8 +4,7 @@ from decimal import Decimal
 import pytest
 
 from stockfolio.analysis.allocation import AllocationComparison, AllocationStatus
-from stockfolio.portfolio.csv_store import PortfolioCsvStore
-from stockfolio.portfolio.ledger import PortfolioLedger
+from stockfolio.portfolio.sqlite_store import PortfolioSqliteStore
 from stockfolio.portfolio.valuation import Valuator
 from stockfolio.prices.csv_store import PriceCsvStore
 from stockfolio.prices.price_book import PriceBook
@@ -34,7 +33,7 @@ SNAPSHOTS = [
 @pytest.fixture
 def valuation(testdata_portfolio_dir):
     """ABC 51.70% and cash 48.30% on 2026-11-20."""
-    portfolio = PortfolioLedger.from_store(PortfolioCsvStore(testdata_portfolio_dir / "transactions.csv", testdata_portfolio_dir / "cash_flows.csv"))
+    portfolio = PortfolioSqliteStore(testdata_portfolio_dir / "portfolio.sqlite3").load()
     prices = PriceBook.from_store(PriceCsvStore(testdata_portfolio_dir / "prices.csv"))
     return Valuator(prices).value(portfolio.get_state_at(date(2026, 11, 20)))
 

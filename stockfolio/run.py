@@ -1,8 +1,9 @@
 import argparse
+import sqlite3
 import sys
 from pathlib import Path
 
-from stockfolio.cli import import_updates, report
+from stockfolio.cli import import_broker, import_updates, report
 
 
 def main(argv: list[str] | None = None, *, config_file: Path | None = None) -> int:
@@ -18,6 +19,10 @@ def main(argv: list[str] | None = None, *, config_file: Path | None = None) -> i
         "import-updates",
         help="add tracked updates from a text file to the workspace set in stockfolio.toml"
     ))
+    import_broker.configure(commands.add_parser(
+        "import-broker",
+        help="validate and import a broker XLSX export into the local portfolio database"
+    ))
     report.configure(commands.add_parser(
         "report",
         help="write an HTML report from your workspace or synthetic demo data"
@@ -26,7 +31,7 @@ def main(argv: list[str] | None = None, *, config_file: Path | None = None) -> i
     args = parser.parse_args(argv)
     try:
         args.handler(args)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, sqlite3.Error) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     return 0

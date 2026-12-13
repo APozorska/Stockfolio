@@ -63,6 +63,28 @@ const investedFor = (p, personal) => personal
 
 let mode = DATA.has_portfolio ? "personal" : "tracked";
 const showAll = { tracked: false, personal: false };
+const pageSize = 20;
+const pages = { trades: 0, flows: 0, events: 0 };
+
+function paged(name, items) {
+  const count = items.length;
+  const last = Math.max(0, Math.ceil(count / pageSize) - 1);
+  pages[name] = Math.min(pages[name], last);
+  const start = pages[name] * pageSize;
+  const label = { trades: "trades", flows: "deposits and withdrawals", events: "other cash events" }[name];
+  const controls = count <= pageSize ? "" :
+    `<div class="pagination" aria-label="${label} pagination"><button type="button" aria-label="Previous ${label} page" data-page="${name}" data-step="-1"` +
+    `${pages[name] === 0 ? " disabled" : ""}>Previous</button>` +
+    `<span>${start + 1}–${Math.min(start + pageSize, count)} of ${count}</span>` +
+    `<button type="button" aria-label="Next ${label} page" data-page="${name}" data-step="1"` +
+    `${pages[name] === last ? " disabled" : ""}>Next</button></div>`;
+  return { items: items.slice(start, start + pageSize), controls };
+}
+
+function resetPages() {
+  pages.trades = pages.flows = pages.events = 0;
+}
+
 let showOptions = true;
 try {
   showOptions = localStorage.getItem("stockfolio-options") !== "off";
@@ -113,6 +135,9 @@ function renderSummary(p, prev) {
   $("summary").innerHTML = cards.join("");
 
   const notices = [];
+  if (me && me.sec_fees > 0) notices.push(
+    `SEC fees through this date: ${money(me.sec_fees)}. Realized P&L excludes these separate fees.`
+  );
   if (me) notices.push("Personal report: contains your portfolio and trade history. Do not share.");
   if (me?.warning) notices.push(me.warning);
   if (t && me && daysBetween(t.date, p.date) > DATA.stale_days) {
@@ -255,7 +280,10 @@ function renderHistory(selected) {
   const tickers = [...new Set(weights.flatMap(m => m ? [...m.keys()] : []))]
     .filter(ticker => showAll[mode] || rank(ticker) < 2)
     .sort((a, b) => rank(a) - rank(b) || weightOf(b) - weightOf(a) || a.localeCompare(b));
-  const max = Math.max(...weights.flatMap(m => m ? [...m.values()] : []), 1);
+  const max = weights.reduce((maximum, m) => {
+    if (m) for (const value of m.values()) maximum = Math.max(maximum, value);
+    return maximum;
+  }, 1);
   const sel = i => i === selected ? "sel" : "";
   const head = `<tr><th>Date</th>${points.map((p, i) =>
     `<th class="num ${sel(i)}" data-i="${i}" title="${esc(p.date)}"><span class="date-btn">${esc(label(p))}</span></th>`).join("")}</tr>`;
@@ -292,7 +320,7 @@ function renderChart(selected) {
     { name: "Cash", cls: "cash", color: "var(--c-cash)", values: points.map(p => cashFor(p, personal)) },
   ];
   const all = series.flatMap(s => s.values).filter(v => v != null).concat(0);
-  const low = Math.min(...all), high = Math.max(...all);
+  const low = all.reduce((a, b) => Math.min(a, b)), high = all.reduce((a, b) => Math.max(a, b));
   // Chart points sit exactly above the centres of the table columns below.
   const x = i => columns[i].offsetLeft + columns[i].offsetWidth / 2;
   const y = v => T + (high - v) / (high - low || 1) * (H - T - B);
@@ -357,31 +385,41 @@ function renderTrades(index) {
   const shown = upToDay
     .filter(trade => (!sincePrevious || trade.date > previousDay) && (!select.value || trade.ticker === select.value))
     .reverse();
-  const total = side => shown.filter(trade => trade.side === side).reduce((sum, trade) => sum + trade.amount, 0);
-  const realized = shown.reduce((sum, trade) => sum + (trade.realized_pnl ?? 0), 0);
+  const totals = shown.reduce((result, trade) => {
+    if (trade.side === "BUY") result.buy += trade.amount;
+    if (trade.side === "SELL") result.sell += trade.amount;
+    result.realized += trade.realized_pnl ?? 0;
+    return result;
+  }, { buy: 0, sell: 0, realized: 0 });
   const period = sincePrevious ? `<p class="muted note">After ${esc(previousDay)} through ${esc(day)} (inclusive).</p>` : "";
+  const page = paged("trades", shown);
   $("trades").innerHTML = period +
-    `<div class="trade-totals"><span>Total purchases: <strong>${money(total("BUY"))}</strong></span>` +
-    `<span>Total sales: <strong>${money(total("SELL"))}</strong></span>` +
-    `<span>Realized P&amp;L: <strong class="${sign(realized)}">${money(realized)}</strong></span></div>` +
-    '<p class="muted note">Totals cover the trades shown. Purchases include fees; sales are after fees. ' +
+    `<div class="trade-totals"><span>Total purchases: <strong>${money(totals.buy)}</strong></span>` +
+    `<span>Total sales: <strong>${money(totals.sell)}</strong></span>` +
+    `<span>Realized P&amp;L: <strong class="${sign(totals.realized)}">${money(totals.realized)}</strong></span></div>` +
+    '<p class="muted note">Totals cover all filtered trades, across all pages. Purchases include fees; sales are after fees. ' +
     "Realized P&amp;L of a sale = proceeds after fees − average cost of the shares sold. " +
-    "Times are the local times from the CSV.</p>" +
+    "Times use the offset recorded for each trade.</p>" +
     table([["Time"], ["Ticker"], ["Side"], ["Shares", "num"], ["Price", "num"], ["Fee", "num"], ["Total", "num"],
       ["Realized P&amp;L", "num"]],
-      shown.map(trade => [
+      page.items.map(trade => [
         [esc(trade.time)], [esc(trade.ticker), "ticker"], [trade.side === "BUY" ? "Buy" : "Sell"],
         [shares(trade.quantity), "num"], [`$${esc(trade.price)}`, "num"], [money(trade.fee), "num"], [money(trade.amount), "num"],
         trade.realized_pnl == null ? ["", "num"] : [money(trade.realized_pnl), `num ${sign(trade.realized_pnl)}`],
       ]),
-      sincePrevious ? "No trades in this period." : "No trades through the selected date.");
+      sincePrevious ? "No trades in this period." : "No trades through the selected date.") + page.controls;
 }
 
 function renderCashFlows(day) {
   const flows = DATA.ledger.cash_flows.filter(flow => flow.date <= day).reverse();
+  const events = (DATA.ledger.cash_events ?? []).filter(event => event.date <= day).reverse();
+  const flowPage = paged("flows", flows), eventPage = paged("events", events);
   $("cash-flows").innerHTML = table([["Date"], ["Type"], ["Amount", "num"]],
-    flows.map(flow => [[esc(flow.date)], [flow.type === "DEPOSIT" ? "Deposit" : "Withdrawal"], [money(flow.amount), "num"]]),
-    "No deposits or withdrawals through the selected date.");
+    flowPage.items.map(flow => [[esc(flow.date)], [flow.type === "DEPOSIT" ? "Deposit" : "Withdrawal"], [money(flow.amount), "num"]]),
+    "No deposits or withdrawals through the selected date.") + flowPage.controls +
+    (events.length ? '<h3>Other cash events</h3>' + table([["Date"], ["Type"], ["Amount", "num"]],
+      eventPage.items.map(event => [[esc(event.date)], [esc(event.type)], [money(event.amount), "num"]])) +
+      eventPage.controls : "");
 }
 
 function renderValueChart(day) {
@@ -392,9 +430,11 @@ function renderValueChart(day) {
     return;
   }
   const series = [["Portfolio value", "total"], ["Stocks", "stocks"], ["Cash", "cash"]];
-  const amounts = valued.flatMap(point => series.map(([, key]) => point[key]));
-  const low = Math.min(0, ...amounts);
-  let high = Math.max(...amounts);
+  let low = 0, high = -Infinity;
+  for (const point of valued) for (const [, key] of series) {
+    low = Math.min(low, point[key]);
+    high = Math.max(high, point[key]);
+  }
   if (high === low) high = low + 1;
   const height = 220, pad = 10;
   const first = Date.parse(history[0].date), span = Date.parse(history[history.length - 1].date) - first;
@@ -441,11 +481,12 @@ function renderPriceChart(day) {
   const ticker = select.value;
   const prices = DATA.prices.filter(price => price.ticker === ticker && price.date <= day);
   const buys = purchases.filter(trade => trade.ticker === ticker);
-  const all = [...prices, ...buys];
-  const times = all.map(item => Date.parse(item.date));
-  const first = Math.min(...times), last = Math.max(...times);
-  const values = all.map(item => Number(item.price));
-  let low = Math.min(...values), high = Math.max(...values);
+  let first = Infinity, last = -Infinity, low = Infinity, high = -Infinity;
+  for (const group of [prices, buys]) for (const item of group) {
+    const time = Date.parse(item.date), value = Number(item.price);
+    first = Math.min(first, time); last = Math.max(last, time);
+    low = Math.min(low, value); high = Math.max(high, value);
+  }
   if (low === high) { low = Math.max(0, low * 0.95); high *= 1.05; }
   const width = 900, height = 260, left = 75, right = 18, top = 18, bottom = 35;
   const x = item => first === last ? (left + width - right) / 2
@@ -534,15 +575,25 @@ $("ticker-filter").addEventListener("click", () => {
 for (const [id, value] of [["show-tracked", "tracked"], ["show-personal", "personal"]]) {
   $(id).addEventListener("click", () => { mode = value; updateToggles(); render(); });
 }
-$("trade-ticker").addEventListener("change", () => renderTrades(Number(pointSelect.value)));
-$("trade-period").addEventListener("change", () => renderTrades(Number(pointSelect.value)));
+$("trade-ticker").addEventListener("change", () => { pages.trades = 0; renderTrades(Number(pointSelect.value)); });
+$("trade-period").addEventListener("change", () => { pages.trades = 0; renderTrades(Number(pointSelect.value)); });
+for (const id of ["trades", "cash-flows"]) {
+  $(id).addEventListener("click", event => {
+    const button = event.target.closest("button[data-page]");
+    if (!button) return;
+    pages[button.dataset.page] += Number(button.dataset.step);
+    if (id === "trades") renderTrades(Number(pointSelect.value));
+    else renderCashFlows(points[Number(pointSelect.value)].date);
+  });
+}
 $("price-ticker").addEventListener("change", () => renderPriceChart(points[Number(pointSelect.value)].date));
-pointSelect.addEventListener("change", () => render());
+pointSelect.addEventListener("change", () => { resetPages(); render(); });
 $("history").addEventListener("click", event => {
   const th = event.target.closest("th[data-i]");
   if (!th) return;
   const top = th.getBoundingClientRect().top;
   pointSelect.value = th.dataset.i;
+  resetPages();
   render({ keepScroll: true });
   window.scrollBy(0, $("history").querySelector(`th[data-i="${th.dataset.i}"]`).getBoundingClientRect().top - top);
 });

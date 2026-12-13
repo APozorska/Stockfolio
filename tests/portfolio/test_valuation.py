@@ -3,9 +3,8 @@ from decimal import Decimal
 
 import pytest
 
-from stockfolio.portfolio.csv_store import PortfolioCsvStore
 from stockfolio.portfolio.records import PortfolioPosition, PortfolioState
-from stockfolio.portfolio.ledger import PortfolioLedger
+from stockfolio.portfolio.sqlite_store import PortfolioSqliteStore
 from stockfolio.portfolio.valuation import MissingPriceError, Valuator
 from stockfolio.prices.csv_store import PriceCsvStore
 from stockfolio.prices.price_book import ClosingPrice, PriceBook
@@ -14,7 +13,7 @@ from stockfolio.prices.price_book import ClosingPrice, PriceBook
 @pytest.fixture
 def portfolio(testdata_portfolio_dir):
     """The test data ledger as a PortfolioLedger."""
-    return PortfolioLedger.from_store(PortfolioCsvStore(testdata_portfolio_dir / "transactions.csv", testdata_portfolio_dir / "cash_flows.csv"))
+    return PortfolioSqliteStore(testdata_portfolio_dir / "portfolio.sqlite3").load()
 
 
 @pytest.fixture

@@ -1,8 +1,11 @@
 from datetime import date, datetime
+from decimal import Decimal
 
 import pytest
 
 from stockfolio.report.builder import ReportBuilder
+from stockfolio.portfolio.records import CashMovement, Trade
+from stockfolio.portfolio.sqlite_store import PortfolioSqliteStore
 from stockfolio.updates.importer import UpdateTextImporter
 from stockfolio.updates.records import RawUpdate
 from stockfolio.updates.store import RawUpdateStore
@@ -124,10 +127,11 @@ def test_reports_unrecognized_lines(tmp_path):
 
 @pytest.mark.parametrize("files, error", [
     ((), "Nothing to report"),
-    (("transactions.csv",), "needs both transactions.csv and cash_flows.csv"),
+    (("transactions.csv",), "legacy portfolio CSV files are no longer supported"),
+    (("transactions.csv", "cash_flows.csv"), "legacy portfolio CSV files are no longer supported"),
 ])
 def test_rejects_incomplete_workspaces(tmp_path, files, error):
-    """An empty workspace or one with only transactions.csv cannot produce a report."""
+    """An empty workspace or legacy portfolio CSV files cannot produce a report."""
     workspace = Workspace(tmp_path)
     workspace.portfolio_dir.mkdir()
     for name in files:
@@ -158,12 +162,12 @@ def test_latest_same_day_update_is_used_for_the_end_date(testdata_workspace):
 def test_share_plan_shows_the_fraction_remaining_after_a_whole_share_action(tmp_path, quantity):
     workspace = Workspace(tmp_path)
     workspace.portfolio_dir.mkdir()
-    workspace.transactions_file.write_text(
-        "execution_id,executed_at,ticker,side,quantity,price_usd,fee_usd\n"
-        f"T1,2026-11-20T10:00:00Z,ABC,BUY,{quantity},100,0\n", encoding="utf-8",
-    )
-    workspace.cash_flows_file.write_text(
-        "event_id,date,type,amount_usd\nC1,2026-11-20,DEPOSIT,100\n", encoding="utf-8",
+    store = PortfolioSqliteStore(workspace.portfolio_database)
+    store.initialize()
+    store.add(
+        [Trade("T1", datetime.fromisoformat("2026-11-20T10:00:00+00:00"), "ABC", "BUY",
+               Decimal(quantity), Decimal("100"), Decimal("0"))],
+        [CashMovement("C1", date(2026, 11, 20), "DEPOSIT", Decimal("100"))],
     )
     workspace.prices_file.write_text("date,ticker,close_usd\n2026-11-20,ABC,100\n", encoding="utf-8")
     add_updates(workspace, update("2026-11-20", 0))

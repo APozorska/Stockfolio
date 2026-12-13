@@ -1,4 +1,4 @@
-# How it works
+# Workflow
 
 Follow the steps from input files to the finished report. Diagrams read from left to right; click one to open it
 full screen. Use **Legend** below each diagram to see what the shapes mean.
@@ -10,9 +10,14 @@ Select a step to see its diagram and explanation.
 
 <div class="workflow-grid">
   <a class="workflow-card" href="#flow-1-import">
-    <span class="workflow-card__step">Flow 1</span>
+    <span class="workflow-card__step">Flow 1a</span>
     <strong class="workflow-card__title">Import updates</strong>
     <span class="workflow-card__description">Save new dated text updates.</span>
+  </a>
+  <a class="workflow-card" href="#flow-broker-import">
+    <span class="workflow-card__step">Flow 1b</span>
+    <strong class="workflow-card__title">Import broker</strong>
+    <span class="workflow-card__description">Validate Excel and merge into SQLite.</span>
   </a>
   <a class="workflow-card" href="#flow-2-tracked">
     <span class="workflow-card__step">Flow 2</span>
@@ -62,7 +67,9 @@ Select a step to see its diagram and explanation.
 The overview groups the workflow into loading, valuation, comparison and report generation.
 Steps in the same column are independent, but Stockfolio runs them one after another.
 
-- `import-updates FILE` saves new tracked updates (step 1).
+- `import-updates FILE` saves new tracked updates (flow 1a).
+- `import-broker [FILE]` validates the broker export and saves portfolio operations to SQLite (flow 1b). Without
+  `FILE`, it reads the only XLSX file in `<workspace>/imports/broker/`.
 - `report` reads the saved inputs and builds the report (steps 2–7).
 - `report --demo` uses synthetic inputs instead of your private workspace.
 
@@ -72,7 +79,7 @@ Demo mode uses a temporary copy of the inputs, removes it after the run and keep
 
 See [Workspace](workspace.md) for the folder layout and configuration.
 
-## 1. Import updates { #flow-1-import }
+## 1a. Import updates { #flow-1-import }
 
 ![Import updates](images/flow-1-import-light.svg#only-light)
 ![Import updates](images/flow-1-import-dark.svg#only-dark)
@@ -91,7 +98,30 @@ See [Workspace](workspace.md) for the folder layout and configuration.
 2. Check the update content and list unrecognized lines in the terminal.
 3. Save new updates to `updates/raw.jsonl`. Reimporting the same updates adds no duplicates.
 
-See [Tracked data](update-format.md) for the input format.
+See [Tracked data](tracked-data.md) for the input format.
+
+## 1b. Import broker { #flow-broker-import }
+
+![Import broker](images/flow-broker-import-light.svg#only-light)
+![Import broker](images/flow-broker-import-dark.svg#only-dark)
+
+<details class="diagram-legend" markdown="1">
+<summary>Legend</summary>
+
+![Legend](images/legend-light.svg#only-light)
+![Legend](images/legend-dark.svg#only-dark)
+
+</details>
+
+`python -m stockfolio.run import-broker [FILE]` runs this flow with the requirements described in
+[Personal data](personal-data.md#broker-excel-import).
+
+1. Read the three broker sheets into tables and clean their data.
+2. Validate the data and shared position IDs, then map it to position, trade and cash movement tables.
+3. Convert the tables to portfolio records, compare operation IDs and reject conflicts.
+4. Replay the ledger, reconcile open quantities and commit atomically. With `--dry-run`, use a temporary database.
+
+See [Database](database.md) for the schema, relationships and storage rules.
 
 ## 2. Tracked portfolio { #flow-2-tracked }
 
@@ -126,11 +156,11 @@ Parsing warnings are shown in the report.
 
 </details>
 
-1. Read and validate your transactions and cash flows.
-2. Replay them in date order through the selected day.
+1. Read the transactions and cash events already imported into SQLite.
+2. Select records through the selected day; replay trades in execution order and calculate cash from trades and movements.
 3. Calculate shares held, their cost, cash and realized P&L. Sales use the average cost method.
 
-The same history can rebuild your portfolio on any date. See [Personal data](portfolio-csv.md) for the columns.
+The same history can rebuild your portfolio on any date. See [Personal data](personal-data.md) for the import.
 
 ## 4. Market prices { #flow-4-prices }
 
@@ -166,7 +196,7 @@ Prices are also used to estimate trades in tickers you do not hold yet.
 Valuation combines your holdings with closing prices:
 
 - **On a selected date:** calculate stock value, total value including cash, weights and unrealized P&L.
-- **Over time:** repeat for dates with a trade, cash flow, price or update, plus the selected end date, to build the
+- **Over time:** repeat for dates with a trade, cash movement, price or update, plus the selected end date, to build the
   value history chart.
 
 Without a price for an open position, the report shows a warning instead of a valuation or weights.
