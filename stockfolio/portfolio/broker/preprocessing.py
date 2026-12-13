@@ -1,31 +1,6 @@
 from __future__ import annotations
 
-from contextlib import contextmanager
-from contextvars import ContextVar
-from collections.abc import Callable, Iterator
-
 import pandas as pd
-
-
-_observer: ContextVar[Callable[[str, pd.DataFrame, bool], None] | None] = ContextVar(
-    "broker_stage_observer", default=None,
-)
-
-
-@contextmanager
-def _observe_stages(callback: Callable[[str, pd.DataFrame, bool], None]) -> Iterator[None]:
-    """Observe copies of intermediate frames without changing production results."""
-    token = _observer.set(callback)
-    try:
-        yield
-    finally:
-        _observer.reset(token)
-
-
-def _observe(label: str, frame: pd.DataFrame, raw: bool = False) -> None:
-    callback = _observer.get()
-    if callback is not None:
-        callback(label, frame.copy(deep=True), raw)
 
 
 def _is_present(value: object) -> bool:
@@ -73,7 +48,6 @@ def _find_header(
 ) -> tuple[object, list[str]]:
     """Find the first matching header and reject duplicate selected columns."""
     headers = sheet.map(lambda value: str(value).strip() if value is not None else "")
-    _observe(f"{name}: temporary stripped cells for header discovery", headers, raw=True)
     matching_rows = pd.Series(True, index=sheet.index)
     for column in columns:
         matching_rows &= headers.eq(column).any(axis=1)
@@ -112,7 +86,6 @@ def _remove_summary(
                 if not after.empty:
                     raise ValueError(f"{name}:{after.index[0] + 1}: data after summary")
                 rows = rows.loc[rows.index < summary_index]
-    _observe(f"{name}: summary validated and removed", rows, raw=True)
     return rows
 
 
@@ -149,7 +122,6 @@ def discover_sheet_header(sheet: pd.DataFrame, name: str) -> tuple[object, list[
 def sheet_rows_below_header(sheet: pd.DataFrame, name: str, header_index: object) -> pd.DataFrame:
     """Return rows below the header, retaining zero-based Excel indices."""
     rows = sheet.loc[header_index + 1:]
-    _observe(f"{name}: rows below header", rows, raw=True)
     return rows
 
 
@@ -157,14 +129,12 @@ def name_sheet_columns(rows: pd.DataFrame, name: str, names: list[str]) -> pd.Da
     """Name all columns without altering the source sheet or losing duplicate labels."""
     rows = rows.copy()
     rows.columns = names
-    _observe(f"{name}: all columns named", rows, raw=True)
     return rows
 
 
 def remove_empty_sheet_rows(rows: pd.DataFrame, name: str) -> pd.DataFrame:
     """Remove completely empty rows without changing their indices."""
     rows = rows.loc[rows.map(_is_present).any(axis=1)]
-    _observe(f"{name}: empty rows removed", rows, raw=True)
     return rows
 
 
@@ -179,7 +149,6 @@ def select_sheet_columns(rows: pd.DataFrame, name: str, names: list[str]) -> pd.
     selected = [column for column in columns + optional if column in names]
     data = rows.iloc[:, [names.index(column) for column in selected]].copy()
     data.columns = selected
-    _observe(f"{name}: selected and named columns", data)
     return data
 
 
@@ -187,7 +156,6 @@ def add_excel_lines(data: pd.DataFrame, name: str) -> pd.DataFrame:
     """Add one-based Excel line numbers and reset the frame index."""
     data.insert(0, "line", data.index + 1)
     data = data.reset_index(drop=True)
-    _observe(f"{name}: Excel line and reset index", data)
     return data
 
 
@@ -199,7 +167,6 @@ def strip_sheet_text(data: pd.DataFrame, name: str) -> pd.DataFrame:
             if column in data.columns:
                 mask = data[column].map(lambda value: isinstance(value, str))
                 data.loc[mask, column] = data.loc[mask, column].str.strip()
-    _observe(f"{name}: selected text stripped", data)
     return data
 
 
