@@ -255,17 +255,7 @@ class ReportBuilder:
         """
         snapshots, warnings = self._load_updates()
         personal = self._load_personal()
-        if not snapshots and personal is None:
-            raise ValueError(
-                f"Nothing to report in {self.workspace.root}: import-updates or import-broker"
-            )
-
-        visible = [snapshot for snapshot in snapshots if snapshot.date <= self.as_of]
-        timeline: list[tuple[date, TrackedSnapshot | None, bool]] = [(s.date, s, False) for s in visible]
-        if personal is not None and (not visible or self.as_of > visible[-1].date):
-            timeline.append((self.as_of, visible[-1] if visible else None, True))
-        if not timeline:
-            raise ValueError(f"No tracked update on or before {self.as_of}")
+        timeline = self._build_timeline(snapshots, personal is not None)
 
         end = timeline[-1][0]
         personal_states = (
@@ -277,7 +267,7 @@ class ReportBuilder:
             "generated_at": self.generated_at.strftime("%Y-%m-%d %H:%M"),
             "as_of": self.as_of.isoformat(),
             "stale_days": STALE_DAYS,
-            "has_updates": bool(visible),
+            "has_updates": any(not is_today for _, _, is_today in timeline),
             "has_portfolio": personal is not None,
             "points": [self._build_point(day, snapshot, is_today, personal, personal_states.get(day))
                        for day, snapshot, is_today in timeline],
@@ -287,6 +277,29 @@ class ReportBuilder:
         if personal is not None:
             payload.update(personal.get_series(end, [day for day, _, _ in timeline]))
         return ReportData(payload, tuple(snapshots), tuple(warnings))
+
+    def _build_timeline(
+        self, snapshots: list[TrackedSnapshot], has_personal: bool,
+    ) -> list[tuple[date, TrackedSnapshot | None, bool]]:
+        """Return the report points as (day, latest update, is_today), in date order.
+
+        Every update up to `as_of` is a point. With a portfolio, `as_of` is appended as the
+        "today" point, paired with the latest visible update, unless an update is dated `as_of`.
+
+        Raises:
+            ValueError: There are neither updates nor a portfolio, or no point up to `as_of`.
+        """
+        if not snapshots and not has_personal:
+            raise ValueError(
+                f"Nothing to report in {self.workspace.root}: import-updates or import-broker"
+            )
+        visible = [snapshot for snapshot in snapshots if snapshot.date <= self.as_of]
+        timeline: list[tuple[date, TrackedSnapshot | None, bool]] = [(s.date, s, False) for s in visible]
+        if has_personal and (not visible or self.as_of > visible[-1].date):
+            timeline.append((self.as_of, visible[-1] if visible else None, True))
+        if not timeline:
+            raise ValueError(f"No tracked update on or before {self.as_of}")
+        return timeline
 
     def _load_updates(self) -> tuple[list[TrackedSnapshot], list[str]]:
         if not self.workspace.has_updates():

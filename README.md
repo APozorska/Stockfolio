@@ -91,6 +91,21 @@ Preview the broker export before importing it. Read the [broker import guide](do
 for supported layouts, first-import requirements and limitations before saving data. Without an explicit path,
 the folder `<workspace>/imports/broker/` must contain exactly one XLSX file. An explicit path overrides this selection.
 
+### Optional broker import notebook
+
+The notebook walkthrough uses synthetic demo data by default. From the repository root, with the project environment
+active, install its dependencies and register that environment as a Jupyter kernel:
+
+```powershell
+python -m pip install -r requirements-notebooks.txt
+python -m ipykernel install --user --name stockfolio --display-name "Python (Stockfolio)"
+python -m jupyter lab
+```
+
+Open `notebooks/broker_import.ipynb` in JupyterLab and select the `Python (Stockfolio)` kernel. The separate
+notebook requirements include the main dependencies; JupyterLab and `ipykernel` are not added to
+`requirements.txt`. See [Personal data](docs/personal-data.md#broker-excel-import) for notebook privacy precautions.
+
 ### Output files
 
 `<workspace>` is the data folder set in `stockfolio.toml`. Default output locations:
@@ -208,6 +223,7 @@ Stockfolio/
 ├── pytest.ini                  # test settings
 ├── mkdocs.yml                  # documentation site for GitHub Pages
 ├── requirements.txt            # runtime and test dependencies
+├── requirements-notebooks.txt  # optional broker import notebook dependencies
 ├── requirements-docs.txt       # documentation build dependencies
 ├── stockfolio.example.toml     # copy to stockfolio.toml and set your workspace
 ├── LICENSE

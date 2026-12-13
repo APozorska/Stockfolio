@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 import pandas as pd
@@ -225,32 +225,7 @@ def _validate_cash_operation(
         "movement_type": None,
     }
     if kind in {"Stock purchase", "Stock sell"}:
-        comment = str(row["Comment"]).strip().upper()
-        match = TRADE_COMMENT.fullmatch(comment)
-        direction = "OPEN" if kind == "Stock purchase" else "CLOSE"
-        if not match or match["direction"] != direction or str(row["Category"]).strip().upper() != "STOCK":
-            raise ValueError(f"{label}: unsupported trade comment or category")
-        if row["Ticker"] is None or not str(row["Ticker"]).strip():
-            raise ValueError(f"{label}: trade ticker is missing")
-        ticker = normalize_ticker(row["Ticker"], label)
-        if match["ticker"] is not None and ticker != normalize_ticker(match["ticker"], label):
-            raise ValueError(f"{label}: ticker does not match comment")
-        quantity, price = Decimal(match["quantity"]), Decimal(match["price"])
-        if quantity <= 0:
-            raise ValueError(f"{label}: trade quantity must be positive")
-        if price <= 0:
-            raise ValueError(f"{label}: trade price must be positive")
-        if match["volume"] is not None:
-            order_volume = Decimal(match["volume"])
-            if order_volume <= 0:
-                raise ValueError(f"{label}: order volume must be positive")
-            if quantity > order_volume:
-                raise ValueError(f"{label}: quantity exceeds order volume")
-        gross = quantity * price
-        if amount != (-gross if direction == "OPEN" else gross):
-            raise ValueError(f"{label}: cash amount does not match trade; fees or conversion may be present")
-        parsed.update(ticker=ticker, side="BUY" if direction == "OPEN" else "SELL",
-                      quantity=quantity, price_usd=price)
+        parsed.update(_parse_trade(row, label, kind, amount))
         return parsed
     if kind == "Transfer":
         parsed["movement_type"] = "DEPOSIT" if amount > 0 else "WITHDRAWAL"
@@ -258,32 +233,87 @@ def _validate_cash_operation(
 
     event_date = when.date()
     if kind == "SEC fee":
-        match = re.fullmatch(r"Sec Fee adj ([A-Z][A-Z.]*\.US) (\d{8})", str(row["Comment"]).strip())
-        if not match:
-            raise ValueError(f"{label}: unsupported SEC fee comment")
-        fee_ticker = normalize_ticker(match[1], label)
-        if position_id is not None:
-            registry.remember(position_id, fee_ticker, label)
-        if row["Ticker"] not in (None, "") and normalize_ticker(row["Ticker"], label) != fee_ticker:
-            raise ValueError(f"{label}: SEC fee ticker does not match comment")
-        try:
-            event_date = datetime.strptime(match[2], "%Y%m%d").date()
-        except ValueError as exc:
-            raise ValueError(f"{label}: invalid SEC fee sale date") from exc
-        if event_date > when.date():
-            raise ValueError(f"{label}: SEC fee sale date is after its posting")
+        event_date = _parse_sec_fee(row, label, position_id, when, registry)
     if kind in {"Dividend", "Withholding tax"}:
-        match = re.match(r"^([A-Z][A-Z.]*\.US) USD ", str(row["Comment"]).strip())
-        if not match:
-            raise ValueError(f"{label}: currency or ticker is not confirmed in comment")
-        comment_ticker = normalize_ticker(match[1], label)
-        if position_id is not None:
-            registry.remember(position_id, comment_ticker, label)
-        if row["Ticker"] not in (None, "") and normalize_ticker(row["Ticker"], label) != comment_ticker:
-            raise ValueError(f"{label}: ticker does not match comment")
+        _check_income_comment(row, label, position_id, registry)
     parsed["event_date"] = event_date
     parsed["movement_type"] = CASH_TYPES[kind]
     return parsed
+
+
+def _parse_trade(row: pd.Series, label: str, kind: str, amount: Decimal) -> dict[str, object]:
+    """Return the ticker, side, quantity and price of a stock purchase or sale.
+
+    The comment must match the operation's direction, and the cash amount must equal
+    the signed quantity times price exactly, so fees or conversions are rejected.
+    """
+    comment = str(row["Comment"]).strip().upper()
+    match = TRADE_COMMENT.fullmatch(comment)
+    direction = "OPEN" if kind == "Stock purchase" else "CLOSE"
+    if not match or match["direction"] != direction or str(row["Category"]).strip().upper() != "STOCK":
+        raise ValueError(f"{label}: unsupported trade comment or category")
+    if row["Ticker"] is None or not str(row["Ticker"]).strip():
+        raise ValueError(f"{label}: trade ticker is missing")
+    ticker = normalize_ticker(row["Ticker"], label)
+    if match["ticker"] is not None and ticker != normalize_ticker(match["ticker"], label):
+        raise ValueError(f"{label}: ticker does not match comment")
+    quantity, price = Decimal(match["quantity"]), Decimal(match["price"])
+    if quantity <= 0:
+        raise ValueError(f"{label}: trade quantity must be positive")
+    if price <= 0:
+        raise ValueError(f"{label}: trade price must be positive")
+    if match["volume"] is not None:
+        order_volume = Decimal(match["volume"])
+        if order_volume <= 0:
+            raise ValueError(f"{label}: order volume must be positive")
+        if quantity > order_volume:
+            raise ValueError(f"{label}: quantity exceeds order volume")
+    gross = quantity * price
+    if amount != (-gross if direction == "OPEN" else gross):
+        raise ValueError(f"{label}: cash amount does not match trade; fees or conversion may be present")
+    return {"ticker": ticker, "side": "BUY" if direction == "OPEN" else "SELL",
+            "quantity": quantity, "price_usd": price}
+
+
+def _parse_sec_fee(
+    row: pd.Series, label: str, position_id: str | None, when: datetime, registry: _PositionTickerRegistry,
+) -> date:
+    """Return the sale date from an SEC fee comment, not after the fee's posting time.
+
+    The comment ticker is recorded for the position ID and must match the Ticker column.
+    """
+    match = re.fullmatch(r"Sec Fee adj ([A-Z][A-Z.]*\.US) (\d{8})", str(row["Comment"]).strip())
+    if not match:
+        raise ValueError(f"{label}: unsupported SEC fee comment")
+    fee_ticker = normalize_ticker(match[1], label)
+    if position_id is not None:
+        registry.remember(position_id, fee_ticker, label)
+    if row["Ticker"] not in (None, "") and normalize_ticker(row["Ticker"], label) != fee_ticker:
+        raise ValueError(f"{label}: SEC fee ticker does not match comment")
+    try:
+        event_date = datetime.strptime(match[2], "%Y%m%d").date()
+    except ValueError as exc:
+        raise ValueError(f"{label}: invalid SEC fee sale date") from exc
+    if event_date > when.date():
+        raise ValueError(f"{label}: SEC fee sale date is after its posting")
+    return event_date
+
+
+def _check_income_comment(
+    row: pd.Series, label: str, position_id: str | None, registry: _PositionTickerRegistry,
+) -> None:
+    """Require a dividend or withholding comment confirming a USD ticker that matches the row.
+
+    The comment ticker is recorded for the position ID.
+    """
+    match = re.match(r"^([A-Z][A-Z.]*\.US) USD ", str(row["Comment"]).strip())
+    if not match:
+        raise ValueError(f"{label}: currency or ticker is not confirmed in comment")
+    comment_ticker = normalize_ticker(match[1], label)
+    if position_id is not None:
+        registry.remember(position_id, comment_ticker, label)
+    if row["Ticker"] not in (None, "") and normalize_ticker(row["Ticker"], label) != comment_ticker:
+        raise ValueError(f"{label}: ticker does not match comment")
 
 
 def validate_broker_sheets(

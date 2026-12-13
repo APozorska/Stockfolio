@@ -41,10 +41,19 @@ python -m stockfolio.run import-broker "D:\Exports\other.xlsx" --dry-run
 
 For interactive exploration, the notebook `notebooks/broker_import.ipynb` shows each import stage using the production
 functions, checks the stages against the parsed export, reconciles open quantities per ticker and validates against a
-temporary empty database. It defaults to the synthetic demo workbook. Running it requires Jupyter (IPython and
-`ipykernel`), an optional install that is not listed in `requirements.txt`. A local environment variable can select a
-private export; see the notebook for instructions and privacy precautions. It does not replace a dry run against the
-actual portfolio.
+temporary empty database. It defaults to the synthetic demo workbook. From the repository root, install the optional
+notebook dependencies, register the active project environment as a kernel, and start JupyterLab:
+
+```powershell
+python -m pip install -r requirements-notebooks.txt
+python -m ipykernel install --user --name stockfolio --display-name "Python (Stockfolio)"
+python -m jupyter lab
+```
+
+Open the notebook and select the `Python (Stockfolio)` kernel. These optional dependencies include
+`requirements.txt`; JupyterLab and `ipykernel` are not part of the main requirements. A local environment variable can
+select a private export; see the notebook for instructions and privacy precautions. It does not replace a dry run
+against the actual portfolio.
 
 Only USD accounts are supported: the account and **every** operation must be in USD. When the export has a
 `Currency` column, other currencies are rejected. The importer normalizes supported

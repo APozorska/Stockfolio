@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from stockfolio.portfolio.broker import validation as broker_validation
+
 ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOK = ROOT / "notebooks" / "broker_import.ipynb"
 
@@ -27,6 +29,17 @@ def test_broker_notebook_runs_on_synthetic_demo(monkeypatch, show_details):
     monkeypatch.delenv("STOCKFOLIO_BROKER_XLSX", raising=False)
     monkeypatch.chdir(ROOT)
     monkeypatch.setattr(sys, "path", list(sys.path))
+    validator_calls = []
+    for name in ("validate_open_positions", "validate_closed_positions", "validate_cash_operations"):
+        original = getattr(broker_validation, name)
+
+        def traced(*args, _name=name, _original=original, **kwargs):
+            registry = args[1] if _name == "validate_open_positions" else args[2]
+            validator_calls.append((_name, registry))
+            return _original(*args, **kwargs)
+
+        monkeypatch.setattr(broker_validation, name, traced)
+
     displayed = []
     namespace = {"__name__": "__notebook__", "display": lambda *objects, **_: displayed.extend(objects)}
     setup, *stages = _code_cells()
@@ -39,13 +52,31 @@ def test_broker_notebook_runs_on_synthetic_demo(monkeypatch, show_details):
             exec(compile("".join(cell["source"]), f"code cell {number}", "exec"), namespace)
 
     assert namespace["consistent"]
+    assert namespace["wrapper_matches"]
+    assert namespace["walkthrough_export"] == namespace["batch"]
     assert namespace["differences"].empty
     assert namespace["duplicates"] == 0
+    assert [name for name, _ in validator_calls] == [
+        "validate_open_positions", "validate_closed_positions", "validate_cash_operations",
+        "validate_open_positions", "validate_closed_positions", "validate_cash_operations",
+        "validate_open_positions", "validate_closed_positions", "validate_cash_operations",
+    ]
+    assert all(registry is validator_calls[0][1] for _, registry in validator_calls[:3])
+    assert all(registry is validator_calls[3][1] for _, registry in validator_calls[3:6])
+    assert all(registry is validator_calls[6][1] for _, registry in validator_calls[6:])
+    assert validator_calls[0][1] is not validator_calls[3][1]
+    assert validator_calls[3][1] is not validator_calls[6][1]
     text = output.getvalue()
     shown = text + "".join(item.to_string() for item in displayed)
     assert namespace["batch"].account not in shown
     if show_details:
         assert displayed
+        for name in (
+            "open_prepared", "closed_prepared", "cash_prepared", "open_validated", "positions",
+            "closed_validated", "operations", "open_positions", "trade_table", "cash_table",
+            "reconciliation",
+        ):
+            assert any(item is namespace[name] for item in displayed)
     else:
         assert displayed == []
         assert not any(character.isdigit() for character in text)
@@ -73,4 +104,4 @@ def test_broker_notebook_stops_on_consistency_mismatch(monkeypatch):
             exec(compile(cells[consistency], "consistency cell", "exec"), namespace)
 
     assert "trades: MISMATCH" in output.getvalue()
-    assert "Consistency with read_broker_export: FAILED" in output.getvalue()
+    assert "Manual result vs read_broker_export: FAILED" in output.getvalue()

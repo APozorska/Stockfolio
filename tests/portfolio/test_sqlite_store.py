@@ -29,6 +29,22 @@ def test_roundtrip_preserves_precision_and_cash_event_dates(tmp_path):
     assert date(2026, 1, 3) in ledger.get_event_dates()
 
 
+def test_backup_copies_database_and_leaves_source_unchanged(tmp_path):
+    store = PortfolioSqliteStore(tmp_path / "portfolio.sqlite3")
+    store.initialize()
+    store.add([], [CashMovement("f1", date(2026, 1, 1), "DEPOSIT", Decimal("10.01"))])
+    before = store.path.read_bytes()
+    copy = PortfolioSqliteStore(tmp_path / "copy.sqlite3")
+
+    store.backup_to(copy.path)
+
+    assert copy.load().get_state_at(date.max).cash_usd == Decimal("10.01")
+    assert store.path.read_bytes() == before
+    with pytest.raises(ValueError, match="Portfolio database not found"):
+        PortfolioSqliteStore(tmp_path / "missing.sqlite3").backup_to(tmp_path / "other.sqlite3")
+    assert not (tmp_path / "other.sqlite3").exists()
+
+
 def test_failed_batch_rolls_back_all_events(tmp_path):
     store = PortfolioSqliteStore(tmp_path / "portfolio.sqlite3")
     store.initialize()
