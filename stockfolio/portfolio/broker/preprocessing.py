@@ -116,20 +116,76 @@ def _remove_summary(
     return rows
 
 
-def _select_columns(
-    rows: pd.DataFrame, name: str, names: list[str], columns: tuple[str, ...], optional: tuple[str, ...],
-) -> pd.DataFrame:
+def _sheet_rules(name: str) -> tuple:
+    """Return the production column and summary rules for one sheet."""
+    if name == "Open Positions":
+        return (
+            ("Instrument/Position", "Ticker", "Category", "Type", "Volume"),
+            ("Instrument/Position", "Ticker", "Category", "Type"), (), None,
+        )
+    if name == "Closed Positions":
+        return (
+            ("Ticker", "Category", "Type", "Volume", "Open Price", "Open Time (UTC)", "Close Price",
+             "Close Time (UTC)", "Commission", "Swap", "Rollover", "Open Conversion Rate",
+             "Close Conversion Rate", "Position ID"),
+            ("Ticker", "Category", "Type", "Position ID"), (),
+            ("Instrument", "Profit/Loss", ("Profit/Loss", "Gross Profit")),
+        )
+    if name == "Cash Operations":
+        return (
+            ("Type", "Ticker", "Category", "Time", "Amount", "ID", "Comment", "Position ID"),
+            ("Type", "Ticker", "Category", "ID", "Comment", "Position ID", "Currency"),
+            ("Currency",), ("Type", "Total", ("Amount",)),
+        )
+    raise KeyError(name)
+
+
+def discover_sheet_header(sheet: pd.DataFrame, name: str) -> tuple[object, list[str]]:
+    """Find the sheet's required header, rejecting missing or duplicate columns."""
+    columns, _, optional, _ = _sheet_rules(name)
+    return _find_header(sheet, name, columns, optional)
+
+
+def sheet_rows_below_header(sheet: pd.DataFrame, name: str, header_index: object) -> pd.DataFrame:
+    """Return rows below the header, retaining zero-based Excel indices."""
+    rows = sheet.loc[header_index + 1:]
+    _observe(f"{name}: rows below header", rows, raw=True)
+    return rows
+
+
+def remove_empty_sheet_rows(rows: pd.DataFrame, name: str) -> pd.DataFrame:
+    """Remove completely empty rows without changing their indices."""
+    rows = rows.loc[rows.map(_is_present).any(axis=1)]
+    _observe(f"{name}: empty rows removed", rows, raw=True)
+    return rows
+
+
+def remove_sheet_summary(rows: pd.DataFrame, name: str, names: list[str]) -> pd.DataFrame:
+    """Validate and remove the sheet's optional summary."""
+    return _remove_summary(rows, name, names, _sheet_rules(name)[3])
+
+
+def select_sheet_columns(rows: pd.DataFrame, name: str, names: list[str]) -> pd.DataFrame:
+    """Select and name the production columns without converting values."""
+    columns, _, optional, _ = _sheet_rules(name)
     selected = [column for column in columns + optional if column in names]
     data = rows.iloc[:, [names.index(column) for column in selected]].copy()
     data.columns = selected
     _observe(f"{name}: selected and named columns", data)
+    return data
+
+
+def add_excel_lines(data: pd.DataFrame, name: str) -> pd.DataFrame:
+    """Add one-based Excel line numbers and reset the frame index."""
     data.insert(0, "line", data.index + 1)
     data = data.reset_index(drop=True)
     _observe(f"{name}: Excel line and reset index", data)
     return data
 
 
-def _strip_text(data: pd.DataFrame, name: str, text_columns: tuple[str, ...]) -> pd.DataFrame:
+def strip_sheet_text(data: pd.DataFrame, name: str) -> pd.DataFrame:
+    """Strip the sheet's selected text columns in place."""
+    _, text_columns, _, _ = _sheet_rules(name)
     if not data.empty:
         for column in text_columns:
             if column in data.columns:
@@ -139,60 +195,16 @@ def _strip_text(data: pd.DataFrame, name: str, text_columns: tuple[str, ...]) ->
     return data
 
 
-def _preprocess_sheet(
-    sheet: pd.DataFrame,
-    name: str,
-    columns: tuple[str, ...],
-    text_columns: tuple[str, ...],
-    optional: tuple[str, ...] = (),
-    *,
-    summary: tuple[str, str, tuple[str, ...]] | None = None,
-) -> pd.DataFrame:
-    """Extract and clean a sheet's data rows while retaining Excel row numbers.
-
-    The input indices correspond to zero-based Excel rows. Invalid headers or summary
-    rows raise ValueError. Financial values are not converted.
-    """
-    header_index, names = _find_header(sheet, name, columns, optional)
-    rows = sheet.loc[header_index + 1:]
-    _observe(f"{name}: rows below header", rows, raw=True)
-    rows = rows.loc[rows.map(_is_present).any(axis=1)]
-    _observe(f"{name}: empty rows removed", rows, raw=True)
-    rows = _remove_summary(rows, name, names, summary)
-    data = _select_columns(rows, name, names, columns, optional)
-    return _strip_text(data, name, text_columns)
-
-
-def _prepare_named_sheet(sheets: dict[str, pd.DataFrame], name: str) -> pd.DataFrame:
-    """Apply the production column and summary rules for one sheet."""
-    if name == "Open Positions":
-        return _preprocess_sheet(
-            sheets[name], name,
-            ("Instrument/Position", "Ticker", "Category", "Type", "Volume"),
-            ("Instrument/Position", "Ticker", "Category", "Type"),
-        )
-    if name == "Closed Positions":
-        return _preprocess_sheet(
-            sheets[name], name,
-            ("Ticker", "Category", "Type", "Volume", "Open Price", "Open Time (UTC)", "Close Price",
-             "Close Time (UTC)", "Commission", "Swap", "Rollover", "Open Conversion Rate",
-             "Close Conversion Rate", "Position ID"),
-            ("Ticker", "Category", "Type", "Position ID"),
-            summary=("Instrument", "Profit/Loss", ("Profit/Loss", "Gross Profit")),
-        )
-    if name == "Cash Operations":
-        return _preprocess_sheet(
-            sheets[name], name,
-            ("Type", "Ticker", "Category", "Time", "Amount", "ID", "Comment", "Position ID"),
-            ("Type", "Ticker", "Category", "ID", "Comment", "Position ID", "Currency"),
-            ("Currency",), summary=("Type", "Total", ("Amount",)),
-        )
-    raise KeyError(name)
-
-
 def preprocess_broker_sheets(sheets: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
     """Extract sheet rows and normalize text without converting financial values."""
-    return {
-        name: _prepare_named_sheet(sheets, name)
-        for name in ("Open Positions", "Closed Positions", "Cash Operations")
-    }
+    prepared = {}
+    for name in ("Open Positions", "Closed Positions", "Cash Operations"):
+        sheet = sheets[name]
+        header, names = discover_sheet_header(sheet, name)
+        rows = sheet_rows_below_header(sheet, name, header)
+        rows = remove_empty_sheet_rows(rows, name)
+        rows = remove_sheet_summary(rows, name, names)
+        data = select_sheet_columns(rows, name, names)
+        data = add_excel_lines(data, name)
+        prepared[name] = strip_sheet_text(data, name)
+    return prepared

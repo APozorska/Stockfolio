@@ -40,7 +40,8 @@ python -m stockfolio.run import-broker "D:\Exports\other.xlsx" --dry-run
 ```
 
 For interactive exploration, the notebook `notebooks/broker_import.ipynb` shows the production cleaning and validation
-stages, including temporary checks, compares them with the parsed export, reconciles open quantities per ticker and
+stages by calling the same public preprocessing operations as the importer, including temporary checks. It compares
+them with the parsed export, reconciles open quantities per ticker and
 validates against a temporary empty database. It defaults to the synthetic demo workbook. Detailed display is opt-in:
 raw tables are shown only for the demo, with account values redacted; private raw sheets are never displayed.
 Cleaned and intermediate private data can still be sensitive. From the repository root, install the optional
@@ -101,6 +102,8 @@ The `/N` form appears on partial fills of purchases and on partial closes: `OPEN
 shares and `CLOSE BUY 3/4 @ PRICE` sells 3 of 4, with or without a ticker in the comment. The first number is the
 traded quantity and must not exceed the second, which must be positive; the parts are not summed, as the
 open-position snapshot is the final check.
+The synthetic demo includes both comment forms and split buy and sell fills. Its pre-header report dates and summary
+values provide context only; they are not validated or imported as financial inputs.
 The closing price in `prices.csv` is separate: it values the shares still held and determines unrealized P&L.
 For example, one share bought at 10 USD and valued at a 15 USD close has a 10 USD cost and a 5 USD unrealized gain.
 Without a closing price, the cost and realized P&L remain available but the market value is unavailable.

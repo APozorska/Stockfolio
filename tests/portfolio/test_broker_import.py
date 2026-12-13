@@ -90,6 +90,86 @@ def command(path, config, *extra):
     return main(["import-broker", str(path), *extra], config_file=config)
 
 
+def test_synthetic_demo_realistic_headers_split_fills_and_reconciliation(tmp_path):
+    source = Path(__file__).resolve().parents[2] / "examples/demo/portfolio/demo_export.xlsx"
+    book = load_workbook(source, data_only=True)
+    closed, cash, opened = (book[name] for name in ("Closed Positions", "Cash Operations", "Open Positions"))
+    assert [sheet["B1"].value for sheet in (closed, cash, opened)] == ["demo-account"] * 3
+    for sheet in (closed, cash):
+        assert sheet["A2"].value == sheet.title
+        assert (sheet["A3"].value, sheet["A4"].value) == ("Date from (UTC)", "Date to (UTC)")
+        assert sheet["B3"].value < sheet["B4"].value == opened["B3"].value
+    assert opened["A2"].value == "Open Positions"
+    assert opened["A3"].value == "Data as of report generated"
+    assert [opened.cell(4, col).value for col in range(1, 5)] == ["Product", "Metric", "Amount", "Currency"]
+    assert [opened.cell(row, 2).value for row in (5, 6)] == ["Open position value", "Open position profit"]
+    assert opened["A7"].value is None
+    assert opened["A8"].value == "Note"
+    assert opened["B8"].value == "Summary values and open positions are shown as of the report generation time"
+    assert (closed["A5"].value, cash["A5"].value, opened["A9"].value) == (
+        "Instrument", "Type", "Instrument/Position",
+    )
+    book.close()
+
+    sheets = load_broker_sheets(source)
+    account, raw_snapshot = extract_broker_metadata(sheets)
+    assert account == "demo-account"
+    prepared = preprocess_broker_sheets(sheets)
+    assert [prepared[name]["line"].iloc[0] for name in ("Closed Positions", "Cash Operations", "Open Positions")] == [
+        6, 6, 10,
+    ]
+    snapshot = parse_time_utc(raw_snapshot, "snapshot")
+    _, operations = validate_broker_sheets(prepared, snapshot)
+    fills = operations.set_index("ID")
+    expected = {
+        "1015": ("OPEN BUY ACME.US 3/4 @ 48.00", Decimal("3"), Decimal("-144")),
+        "1017": ("OPEN BUY 1/4 @ 48.00", Decimal("1"), Decimal("-48")),
+        "1016": ("CLOSE BUY DYNE.US 3/4 @ 15.40", Decimal("3"), Decimal("46.2")),
+        "1018": ("CLOSE BUY 1/4 @ 15.40", Decimal("1"), Decimal("15.4")),
+    }
+    for operation_id, (comment, quantity, amount) in expected.items():
+        row = fills.loc[operation_id]
+        assert (row["Comment"], row["quantity"], row["amount_usd"]) == (comment, quantity, amount)
+        assert type(row["quantity"]) is type(row["amount_usd"]) is Decimal
+    for first, last in (("1015", "1017"), ("1016", "1018")):
+        assert fills.loc[first, "Position ID"] == fills.loc[last, "Position ID"]
+        assert fills.loc[first, "executed_at"] <= fills.loc[last, "executed_at"]
+
+    batch = read_broker_export(source)
+    history = PortfolioLedger(batch.trades, batch.cash_movements)
+    state = history.get_state_at(date.max)
+    assert {ticker: position.quantity for ticker, position in state.positions.items()} == batch.open_quantities_by_ticker
+    assert (state.cash_usd, state.realized_pnl_usd) == (Decimal("2412"), Decimal("114"))
+    assert "DYNE" not in history.get_state_at(date(2026, 9, 3)).positions
+    assert history.get_state_at(date(2026, 9, 4)).positions["DYNE"].quantity == Decimal("100")
+    assert history.get_state_at(date(2026, 9, 20)).positions["DYNE"].quantity == Decimal("100")
+    assert "DYNE" not in history.get_state_at(date(2026, 9, 21)).positions
+    store = PortfolioSqliteStore(tmp_path / "demo.sqlite3")
+    store.initialize()
+    _, duplicates = store.merge_broker(batch, dry_run=True)
+    assert duplicates == 0
+
+
+def test_demo_preheader_context_is_ignored_but_accounts_and_lines_are_checked(tmp_path):
+    source = Path(__file__).resolve().parents[2] / "examples/demo/portfolio/demo_export.xlsx"
+    path = tmp_path / "demo.xlsx"
+    book = load_workbook(source)
+    book["Cash Operations"]["B3"] = "context only"
+    book["Open Positions"]["C5"] = "context only"
+    book.save(path)
+    assert read_broker_export(path) == read_broker_export(source)
+    book["Cash Operations"]["B1"] = "another-synthetic-account"
+    book.save(path)
+    with pytest.raises(ValueError, match="Workbook sheets have different account numbers"):
+        read_broker_export(path)
+    book["Cash Operations"]["B1"] = "demo-account"
+    book["Cash Operations"]["G6"] = None
+    book.save(path)
+    book.close()
+    with pytest.raises(ValueError, match="Cash Operations:6: missing ID"):
+        read_broker_export(path)
+
+
 def rewrite_worksheet_dimensions(path, dimension):
     """Rewrite worksheet dimension metadata in a synthetic XLSX."""
     modified = path.with_name("modified.xlsx")

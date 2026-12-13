@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from openpyxl import load_workbook
 
+from stockfolio.portfolio.broker import preprocessing as broker_preprocessing
 from stockfolio.portfolio.broker import validation as broker_validation
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +32,19 @@ def test_broker_notebook_runs_on_synthetic_demo(monkeypatch, show_details):
     monkeypatch.delenv("STOCKFOLIO_BROKER_XLSX", raising=False)
     monkeypatch.chdir(ROOT)
     monkeypatch.setattr(sys, "path", list(sys.path))
+    stage_names = (
+        "discover_sheet_header", "sheet_rows_below_header", "remove_empty_sheet_rows",
+        "remove_sheet_summary", "select_sheet_columns", "add_excel_lines", "strip_sheet_text",
+    )
+    stage_calls = []
+    for name in stage_names:
+        original = getattr(broker_preprocessing, name)
+
+        def traced_stage(*args, _name=name, _original=original, **kwargs):
+            stage_calls.append((_name, args[1]))
+            return _original(*args, **kwargs)
+
+        monkeypatch.setattr(broker_preprocessing, name, traced_stage)
     validator_calls = []
     for name in ("validate_open_positions", "validate_closed_positions", "validate_cash_operations"):
         original = getattr(broker_validation, name)
@@ -58,6 +72,11 @@ def test_broker_notebook_runs_on_synthetic_demo(monkeypatch, show_details):
     assert namespace["walkthrough_export"] == namespace["batch"]
     assert namespace["differences"].empty
     assert namespace["duplicates"] == 0
+    expected_stages = [
+        (stage, sheet) for sheet in ("Open Positions", "Closed Positions", "Cash Operations")
+        for stage in stage_names
+    ]
+    assert stage_calls == expected_stages * 3
     assert [name for name, _ in validator_calls] == [
         "validate_open_positions", "validate_closed_positions", "validate_cash_operations",
         "validate_open_positions", "validate_closed_positions", "validate_cash_operations",
