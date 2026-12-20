@@ -1,8 +1,11 @@
 from datetime import date, datetime
+from decimal import Decimal
 
 import pytest
 
 from stockfolio.report.builder import ReportBuilder
+from stockfolio.portfolio.records import CashMovement, Trade
+from stockfolio.portfolio.sqlite_store import PortfolioSqliteStore
 from stockfolio.updates.importer import UpdateTextImporter
 from stockfolio.updates.records import RawUpdate
 from stockfolio.updates.store import RawUpdateStore
@@ -51,18 +54,19 @@ def test_portfolio_only(testdata_workspace):
     assert (payload["has_updates"], payload["has_portfolio"]) == (False, True)
     assert (point["date"], point["is_today"], point["tracked"], point["comparison"]) == ("2026-11-20", True, None, None)
     assert me["available"]
-    assert (me["total_value"], me["cash_usd"], me["realized_pnl"]) == (2002.0, 967.0, 98.2)
-    assert me["unrealized_pnl"] == pytest.approx(103.8)
+    assert (me["total_value"], me["cash_usd"], me["realized_pnl"]) == (2002.0, 967.0, 118.4)
+    assert me["unrealized_pnl"] == pytest.approx(83.6)
     assert me["weights"]["ABC"] == pytest.approx(51.698, abs=0.001)
     assert me["positions"][0] == {
-        "ticker": "ABC", "shares": "9", "cost_basis": 931.2, "average_cost": pytest.approx(103.4667, abs=0.0001),
+        "ticker": "ABC", "shares": "9", "cost_basis": 951.4, "average_cost": pytest.approx(105.7111, abs=0.0001),
         "close": "115.00", "price_date": "2026-11-20", "value": 1035.0, "weight": pytest.approx(51.698, abs=0.001),
-        "pnl": pytest.approx(103.8),
+        "pnl": pytest.approx(83.6),
     }
     assert payload["ledger"]["trades"][-1] == {
         "id": "T003", "date": "2026-11-19", "time": "2026-11-19 11:30", "ticker": "ABC", "side": "SELL",
-        "quantity": "6", "price": "120.00", "fee": 1.0, "amount": 719.0, "realized_pnl": pytest.approx(98.2),
+        "quantity": "6", "price": "120.00", "fee": 1.0, "amount": 719.0, "realized_pnl": pytest.approx(118.4),
     }
+    assert payload["ledger"]["trades"][0]["realized_pnl"] is None
     assert [flow["type"] for flow in payload["ledger"]["cash_flows"]] == ["DEPOSIT", "WITHDRAWAL"]
     assert [p["date"][-2:] for p in payload["value_history"]] == ["13", "16", "17", "18", "19", "20"]
     assert len(payload["prices"]) == 5
@@ -124,10 +128,11 @@ def test_reports_unrecognized_lines(tmp_path):
 
 @pytest.mark.parametrize("files, error", [
     ((), "Nothing to report"),
-    (("transactions.csv",), "needs both transactions.csv and cash_flows.csv"),
+    (("transactions.csv",), "legacy portfolio CSV files are no longer supported"),
+    (("transactions.csv", "cash_flows.csv"), "legacy portfolio CSV files are no longer supported"),
 ])
 def test_rejects_incomplete_workspaces(tmp_path, files, error):
-    """An empty workspace or one with only transactions.csv cannot produce a report."""
+    """An empty workspace or legacy portfolio CSV files cannot produce a report."""
     workspace = Workspace(tmp_path)
     workspace.portfolio_dir.mkdir()
     for name in files:
@@ -158,12 +163,12 @@ def test_latest_same_day_update_is_used_for_the_end_date(testdata_workspace):
 def test_share_plan_shows_the_fraction_remaining_after_a_whole_share_action(tmp_path, quantity):
     workspace = Workspace(tmp_path)
     workspace.portfolio_dir.mkdir()
-    workspace.transactions_file.write_text(
-        "execution_id,executed_at,ticker,side,quantity,price_usd,fee_usd\n"
-        f"T1,2026-11-20T10:00:00Z,ABC,BUY,{quantity},100,0\n", encoding="utf-8",
-    )
-    workspace.cash_flows_file.write_text(
-        "event_id,date,type,amount_usd\nC1,2026-11-20,DEPOSIT,100\n", encoding="utf-8",
+    store = PortfolioSqliteStore(workspace.portfolio_database)
+    store.initialize()
+    store.add(
+        [Trade("T1", datetime.fromisoformat("2026-11-20T10:00:00+00:00"), "ABC", "BUY",
+               Decimal(quantity), Decimal("100"), Decimal("0"))],
+        [CashMovement("C1", date(2026, 11, 20), "DEPOSIT", Decimal("100"))],
     )
     workspace.prices_file.write_text("date,ticker,close_usd\n2026-11-20,ABC,100\n", encoding="utf-8")
     add_updates(workspace, update("2026-11-20", 0))

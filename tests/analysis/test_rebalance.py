@@ -6,7 +6,7 @@ import pytest
 from stockfolio.analysis.allocation import AllocationComparison
 from stockfolio.analysis.rebalance import RebalancePlan, ShareAction
 from stockfolio.portfolio.ledger import PortfolioLedger
-from stockfolio.portfolio.records import CashFlow, Trade
+from stockfolio.portfolio.records import CashMovement, Trade
 from stockfolio.portfolio.valuation import Valuator
 from stockfolio.prices.price_book import ClosingPrice, PriceBook
 from stockfolio.updates.records import TrackedCategory, TrackedPosition, TrackedSnapshot
@@ -28,7 +28,7 @@ def test_estimates_trades():
     """
     portfolio = PortfolioLedger(
         [buy("ABC", "2", "100"), buy("OLD", "2", "100"), buy("CUT", "2", "50")],
-        [CashFlow("deposit", DAY, "DEPOSIT", Decimal("1000"))],
+        [CashMovement("deposit", DAY, "DEPOSIT", Decimal("1000"))],
     )
     prices = PriceBook([
         ClosingPrice(DAY, ticker, Decimal(close))
@@ -69,7 +69,7 @@ def test_estimates_trades():
 
 def test_holds_matching_position():
     """5 ABC at 100 in a 1000 USD portfolio already match a 50% weight, so the action is "hold"."""
-    portfolio = PortfolioLedger([buy("ABC", "5", "100")], [CashFlow("deposit", DAY, "DEPOSIT", Decimal("1000"))])
+    portfolio = PortfolioLedger([buy("ABC", "5", "100")], [CashMovement("deposit", DAY, "DEPOSIT", Decimal("1000"))])
     prices = PriceBook([ClosingPrice(DAY, "ABC", Decimal("100"))])
     snapshot = TrackedSnapshot(DAY, "update", 100, 0, cash_pct=50,
                                categories=(TrackedCategory(None, None, (TrackedPosition("ABC", 50),)),))
@@ -88,7 +88,7 @@ def test_holds_matching_position():
 ])
 def test_whole_share_actions_keep_fractional_holdings(quantity, weight, change, action):
     portfolio = PortfolioLedger(
-        [buy("ABC", quantity, "100")], [CashFlow("deposit", DAY, "DEPOSIT", Decimal("1000"))],
+        [buy("ABC", quantity, "100")], [CashMovement("deposit", DAY, "DEPOSIT", Decimal("1000"))],
     )
     prices = PriceBook([ClosingPrice(DAY, "ABC", Decimal("100"))])
     snapshot = TrackedSnapshot(DAY, "update", 100, 0, cash_pct=100 - weight,

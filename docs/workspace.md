@@ -8,9 +8,11 @@ to help keep personal data out of Git.
 
 ```text
 <workspace>/
+├── imports/
+│   └── broker/
+│       └── statement.xlsx  example broker export
 ├── portfolio/
-│   ├── transactions.csv
-│   ├── cash_flows.csv
+│   ├── portfolio.sqlite3   optional SQLite portfolio
 │   └── prices.csv          optional
 ├── updates/
 │   └── raw.jsonl
@@ -29,7 +31,7 @@ workspace = "C:/Users/me/Documents/StockfolioData"
 ```
 
 Git ignores `stockfolio.toml`. A relative path is resolved from the repository folder, e.g.
-`"../StockfolioData"`. Without the file, `import-updates` and `report` without `--demo` stop with an error instead of
+`"../StockfolioData"`. Without the file, `import-updates`, `import-broker` and `report` without `--demo` stop with an error instead of
 writing anywhere else. They also stop when the workspace is the repository folder or lies inside it.
 
 `report --demo` is the exception: it does not read the config file or your private workspace. It uses a temporary
@@ -41,8 +43,8 @@ One workspace holds one stream of tracked updates and one USD account. To switch
 ## What the report needs
 
 - **Tracked portfolio:** `updates/raw.jsonl` provides the allocation history of the model portfolio you follow.
-- **Your portfolio:** `portfolio/transactions.csv` and `portfolio/cash_flows.csv` provide your trades and cash flows.
-  Together, they let the report rebuild your portfolio on the selected date.
+- **Your portfolio:** `portfolio/portfolio.sqlite3` contains trades and cash events from the broker import.
+  The report uses it to rebuild the portfolio on the selected date. `prices.csv` remains a separate input.
 - **Both:** the report also compares the two portfolios and estimates share adjustments towards the tracked weights.
 
 `prices.csv` is needed to value open positions. Without a price for an open position, the value and weights on
@@ -66,3 +68,11 @@ endings, bold markers or chat mentions.
 Everything in a workspace is private: trades, cash flows, updates and reports. The report with your portfolio is
 marked as personal and uses a warmer dark theme, so it is easy to recognize.
 If you use `--output-path`, keep that destination outside the repository as well.
+The SQLite database is private too; SQLite does not automatically encrypt it. Use an appropriate backup method,
+such as SQLite's backup API, rather than copying a database that may be in use.
+
+The [broker import](personal-data.md#broker-excel-import) can create or incrementally update the SQLite portfolio.
+Without an explicit file path, `import-broker` requires exactly one XLSX file directly in `imports/broker/`.
+Pass a file path to select another export or choose one when several are present.
+Legacy transaction and cash-flow CSV files are not read or automatically migrated, and are not deleted.
+Excel exports, database files, temporary preview copies and backups all contain private data.
