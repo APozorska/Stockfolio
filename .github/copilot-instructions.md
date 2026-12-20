@@ -20,7 +20,8 @@ Read [README.md](../README.md) and the relevant guide before changing behavior.
 
 - Use `Decimal` for personal quantities and financial calculations. Preserve existing rounding rules.
   Display-only conversion belongs at the report boundary, not in accounting.
-- Purchase fees increase cost basis; sale fees reduce proceeds. Sales use average cost.
+- Purchase fees increase lot cost basis; sale fees reduce proceeds. Sales consume the oldest remaining purchase lots
+  per ticker (FIFO). Use FIFO lot costs for both realized P&L and the cost basis of shares still held.
   Reject sales exceeding the shares held.
 - A trade's calendar date uses its recorded UTC offset. Equal execution timestamps retain input order.
 - Use the latest closing price on or before the valuation date. Do not look ahead or substitute purchase

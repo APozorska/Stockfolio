@@ -54,18 +54,19 @@ def test_portfolio_only(testdata_workspace):
     assert (payload["has_updates"], payload["has_portfolio"]) == (False, True)
     assert (point["date"], point["is_today"], point["tracked"], point["comparison"]) == ("2026-11-20", True, None, None)
     assert me["available"]
-    assert (me["total_value"], me["cash_usd"], me["realized_pnl"]) == (2002.0, 967.0, 98.2)
-    assert me["unrealized_pnl"] == pytest.approx(103.8)
+    assert (me["total_value"], me["cash_usd"], me["realized_pnl"]) == (2002.0, 967.0, 118.4)
+    assert me["unrealized_pnl"] == pytest.approx(83.6)
     assert me["weights"]["ABC"] == pytest.approx(51.698, abs=0.001)
     assert me["positions"][0] == {
-        "ticker": "ABC", "shares": "9", "cost_basis": 931.2, "average_cost": pytest.approx(103.4667, abs=0.0001),
+        "ticker": "ABC", "shares": "9", "cost_basis": 951.4, "average_cost": pytest.approx(105.7111, abs=0.0001),
         "close": "115.00", "price_date": "2026-11-20", "value": 1035.0, "weight": pytest.approx(51.698, abs=0.001),
-        "pnl": pytest.approx(103.8),
+        "pnl": pytest.approx(83.6),
     }
     assert payload["ledger"]["trades"][-1] == {
         "id": "T003", "date": "2026-11-19", "time": "2026-11-19 11:30", "ticker": "ABC", "side": "SELL",
-        "quantity": "6", "price": "120.00", "fee": 1.0, "amount": 719.0, "realized_pnl": pytest.approx(98.2),
+        "quantity": "6", "price": "120.00", "fee": 1.0, "amount": 719.0, "realized_pnl": pytest.approx(118.4),
     }
+    assert payload["ledger"]["trades"][0]["realized_pnl"] is None
     assert [flow["type"] for flow in payload["ledger"]["cash_flows"]] == ["DEPOSIT", "WITHDRAWAL"]
     assert [p["date"][-2:] for p in payload["value_history"]] == ["13", "16", "17", "18", "19", "20"]
     assert len(payload["prices"]) == 5

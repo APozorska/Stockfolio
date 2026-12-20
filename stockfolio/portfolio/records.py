@@ -77,7 +77,7 @@ class PortfolioPosition:
     Attributes:
         quantity: Number of shares held, always positive.
         cost_basis_usd: Total cost of the shares still held: purchase prices plus purchase fees, reduced
-            proportionally on every sale (average cost method).
+            by the purchase costs and fees of the oldest lots consumed by sales (FIFO method).
     """
 
     quantity: Decimal

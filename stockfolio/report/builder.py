@@ -141,7 +141,7 @@ class _PersonalHistory:
         """
         Return all trades and cash flows up to and including `until`; the report filters them by date.
 
-        A sale also has its realized P&L; a purchase has None.
+        A sale also has FIFO realized P&L; a purchase has None.
         """
         realized = self.ledger.get_realized_pnl_by_sale(until)
         return {

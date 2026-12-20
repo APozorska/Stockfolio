@@ -158,7 +158,8 @@ Parsing warnings are shown in the report.
 
 1. Read the transactions and cash events already imported into SQLite.
 2. Select records through the selected day; replay trades in execution order and calculate cash from trades and movements.
-3. Calculate shares held, their cost, cash and realized P&L. Sales use the average cost method.
+3. Calculate shares held, their FIFO lot cost, cash and realized P&L. Sales consume the oldest remaining purchase
+   lots first.
 
 The same history can rebuild your portfolio on any date. See [Personal data](personal-data.md) for the import.
 

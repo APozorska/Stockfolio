@@ -36,8 +36,8 @@ def test_values_with_latest_close(portfolio, prices):
     assert abc.market_value_usd == Decimal("1035.00")
     assert valuation.stocks_usd == Decimal("1035.00")
     assert valuation.total_value_usd == Decimal("2002.00")
-    assert valuation.unrealized_pnl_usd == Decimal("103.80")
-    assert valuation.realized_pnl_usd == Decimal("98.20")
+    assert valuation.unrealized_pnl_usd == Decimal("83.60")
+    assert valuation.realized_pnl_usd == Decimal("118.40")
     assert abc.weight_pct.quantize(Decimal("0.01")) == Decimal("51.70")
     assert valuation.cash_pct.quantize(Decimal("0.01")) == Decimal("48.30")
 

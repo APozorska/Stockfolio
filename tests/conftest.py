@@ -18,7 +18,7 @@ def testdata_portfolio_dir(tmp_path: Path) -> Path:
     A synthetic SQLite portfolio and copied closing prices in <tmp_path>/workspace/portfolio.
 
     The ledger buys 10 + 5 ABC, sells 6, deposits 2000 and withdraws 200. On 2026-11-20 it holds 9 ABC with a
-    cost basis of 931.20, 967.00 cash, 98.20 realized P&L and is worth 2002.00 (ABC 51.70%).
+    FIFO cost basis of 951.40, 967.00 cash, 118.40 realized P&L and is worth 2002.00 (ABC 51.70%).
     """
     directory = Path(shutil.copytree(TESTDATA_DIR / "portfolio", tmp_path / "workspace" / "portfolio"))
     store = PortfolioSqliteStore(directory / "portfolio.sqlite3")

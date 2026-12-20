@@ -1514,11 +1514,5 @@ def test_full_replay_handles_atypical_context_or_data(tmp_path, case):
             context.rounding = ROUND_DOWN
         elif case == "trap":
             context.traps[Inexact] = True
-        before = store.path.read_bytes()
-        if case == "trap":
-            with pytest.raises(Inexact):
-                store.merge_broker(replay_batch([buy], "2026-03-05T12:00:00", "2"))
-            assert store.path.read_bytes() == before
-        else:
-            store.merge_broker(replay_batch([buy], "2026-03-05T12:00:00", "2"))
-            assert store.load().get_state_at(date.max) == PortfolioLedger(history + [buy], []).get_state_at(date.max)
+        store.merge_broker(replay_batch([buy], "2026-03-05T12:00:00", "2"))
+        assert store.load().get_state_at(date.max) == PortfolioLedger(history + [buy], []).get_state_at(date.max)

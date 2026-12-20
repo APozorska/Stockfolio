@@ -23,8 +23,8 @@ def sale(quantity: str, price: str, fee: str, at: str = "2026-11-20T20:00:00-05:
 def test_state_before_and_after_sale(ledger):
     """
     Before the sale: 15 ABC cost 1552.00 (1001 + 551) and 448.00 cash. After selling 6 at 120 with a 1.00 fee
-    and withdrawing 200: 9 ABC cost 931.20, 967.00 cash and 98.20 realized (719.00 proceeds − 620.80 cost).
-    The order of the input does not matter.
+    and withdrawing 200: FIFO leaves 9 ABC costing 951.40, 967.00 cash and 118.40 realized
+    (719.00 proceeds − 600.60 cost). The order of the input does not matter.
     """
     trades, flows = ledger
 
@@ -34,17 +34,14 @@ def test_state_before_and_after_sale(ledger):
     assert before.realized_pnl_usd == Decimal("0")
 
     after = PortfolioLedger(reversed(trades), flows).get_state_at(date(2026, 11, 20))
-    assert after.positions == {"ABC": PortfolioPosition(Decimal("9"), Decimal("931.20"))}
-    assert after.positions["ABC"].average_cost_usd.quantize(Decimal("0.01")) == Decimal("103.47")
+    assert after.positions == {"ABC": PortfolioPosition(Decimal("9"), Decimal("951.40"))}
+    assert after.positions["ABC"].average_cost_usd.quantize(Decimal("0.01")) == Decimal("105.71")
     assert after.cash_usd == Decimal("967.00")
-    assert after.realized_pnl_usd == Decimal("98.20")
+    assert after.realized_pnl_usd == Decimal("118.40")
 
 
 def test_full_sale_closes_position(ledger):
-    """
-    Selling the remaining 9 ABC at 100 removes the position; its whole cost counts against the proceeds. That sale
-    loses 32.20 (899.00 − 931.20), so with the first sale's 98.20 the realized P&L is 66.00.
-    """
+    """Selling the remaining FIFO lots at 100 closes the position and realizes the remaining loss."""
     trades, flows = ledger
     portfolio = PortfolioLedger([*trades, sale("9", "100", "1")], flows)
     state = portfolio.get_state_at(date(2026, 11, 20))
@@ -53,7 +50,7 @@ def test_full_sale_closes_position(ledger):
     assert state.cash_usd == Decimal("1866.00")
     assert state.realized_pnl_usd == Decimal("66.00")
     assert portfolio.get_realized_pnl_by_sale(date(2026, 11, 20)) == {
-        "T003": Decimal("98.20"), "T004": Decimal("-32.20"),
+        "T003": Decimal("118.40"), "T004": Decimal("-52.40"),
     }
 
 
@@ -63,6 +60,66 @@ def test_rejects_overselling(ledger):
     portfolio = PortfolioLedger([*trades, sale("10", "100", "0", "2026-11-20T10:00:00-05:00")], [])
     with pytest.raises(ValueError, match="T004: cannot sell 10 ABC; only 9 held"):
         portfolio.get_state_at(date(2026, 11, 20))
+    with pytest.raises(ValueError, match="T004: cannot sell 10 ABC; only 9 held"):
+        portfolio.get_realized_pnl_by_sale(date(2026, 11, 20))
+
+
+def test_fifo_sale_results_follow_purchase_order_and_determine_open_cost_basis():
+    trades = [
+        Trade(str(i), datetime.fromisoformat(f"2026-01-0{i}T10:00:00+00:00"),
+              "ABC", side, Decimal("10"), Decimal(price), Decimal("0"))
+        for i, (side, price) in enumerate([
+            ("BUY", "100"), ("BUY", "170"), ("BUY", "120"),
+            ("SELL", "125"), ("SELL", "125"), ("SELL", "125"),
+        ], start=1)
+    ]
+    portfolio = PortfolioLedger(trades, [])
+
+    assert portfolio.get_realized_pnl_by_sale(date(2026, 1, 5)) == {
+        "4": Decimal("250"), "5": Decimal("-450"),
+    }
+    assert portfolio.get_realized_pnl_by_sale(date(2026, 1, 6)) == {
+        "4": Decimal("250"), "5": Decimal("-450"), "6": Decimal("50"),
+    }
+    state = portfolio.get_state_at(date(2026, 1, 4))
+    assert state.realized_pnl_usd == Decimal("250")
+    assert state.positions["ABC"] == PortfolioPosition(Decimal("20"), Decimal("2900"))
+
+
+def test_fifo_partial_lots_fees_tickers_and_repurchase():
+    def trade(id_, day, ticker, side, quantity, price, fee):
+        return Trade(id_, datetime.fromisoformat(f"2026-01-{day:02}T10:00:00+00:00"), ticker, side,
+                     Decimal(quantity), Decimal(price), Decimal(fee))
+
+    portfolio = PortfolioLedger([
+        trade("a", 1, "ABC", "BUY", "2", "10", "2"),
+        trade("b", 2, "XYZ", "BUY", "1", "3", "0"),
+        trade("c", 3, "ABC", "BUY", "2", "20", "4"),
+        trade("d", 4, "ABC", "SELL", "2.5", "30", "1"),
+        trade("e", 5, "ABC", "SELL", "1.5", "30", "0"),
+        trade("f", 6, "ABC", "BUY", "1", "50", "1"),
+        trade("g", 7, "ABC", "SELL", "1", "60", "1"),
+        trade("h", 7, "XYZ", "SELL", "1", "4", "0"),
+    ], [])
+
+    assert portfolio.get_realized_pnl_by_sale(date(2026, 1, 7)) == {
+        "d": Decimal("41"), "e": Decimal("12"), "g": Decimal("8"), "h": Decimal("1"),
+    }
+    assert portfolio.get_state_at(date(2026, 1, 7)).positions == {}
+
+
+def test_fifo_preserves_equal_timestamp_order_and_recorded_local_date():
+    portfolio = PortfolioLedger([
+        Trade("first", datetime.fromisoformat("2026-01-01T23:00:00+00:00"),
+              "ABC", "BUY", Decimal("1"), Decimal("10"), Decimal("0")),
+        Trade("second", datetime.fromisoformat("2026-01-02T00:00:00+01:00"),
+              "ABC", "BUY", Decimal("1"), Decimal("20"), Decimal("0")),
+        Trade("sell", datetime.fromisoformat("2026-01-02T01:00:00+01:00"),
+              "ABC", "SELL", Decimal("1"), Decimal("30"), Decimal("0")),
+    ], [])
+
+    assert portfolio.get_realized_pnl_by_sale(date(2026, 1, 1)) == {}
+    assert portfolio.get_realized_pnl_by_sale(date(2026, 1, 2)) == {"sell": Decimal("20")}
 
 
 def test_incremental_states_match_replay_and_preserve_earlier_positions(monkeypatch):

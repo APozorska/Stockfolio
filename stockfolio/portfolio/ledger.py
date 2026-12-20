@@ -1,3 +1,4 @@
+from collections import deque
 from collections.abc import Iterable, Iterator
 from datetime import date
 from decimal import Decimal, getcontext
@@ -10,7 +11,8 @@ class PortfolioLedger:
     The full history of trades and cash flows of one USD account.
 
     The ledger has to start from an empty account, so every deposit, withdrawal, cash event and trade is needed.
-    A trade belongs to the day in its recorded UTC offset. Sales use the average cost method.
+    A trade belongs to the day in its recorded UTC offset. Sales consume the oldest remaining purchase lots per
+    ticker (FIFO).
     """
 
     def __init__(self, trades: Iterable[Trade], cash_movements: Iterable[CashMovement]):
@@ -49,8 +51,8 @@ class PortfolioLedger:
         """
         Return the realized P&L of every sale up to and including `as_of`, by execution ID.
 
-        A sale realizes its proceeds after fees minus the average cost of the shares sold; the values add up to the
-        realized P&L of the state on that day.
+        A sale realizes its proceeds after fees minus the cost of the oldest remaining purchase lots sold; the values
+        add up to the realized P&L of the state on that day.
 
         Raises:
             ValueError: A sale of more shares than held at that moment.
@@ -74,6 +76,7 @@ class PortfolioLedger:
 
         trade_index = flow_index = event_index = 0
         positions: dict[str, PortfolioPosition] = {}
+        lots: dict[str, deque[tuple[Decimal, Decimal]]] = {}
         cash = realized = ZERO
         for day in days:
             while flow_index < len(self._cash_flows) and self._cash_flows[flow_index].date <= day:
@@ -85,7 +88,7 @@ class PortfolioLedger:
             while trade_index < len(self._trades) and self._trades[trade_index].trade_date <= day:
                 trade = self._trades[trade_index]
                 cash = cash - trade.amount_usd if trade.is_buy else cash + trade.amount_usd
-                sale_pnl = self._apply_trade(positions, trade)
+                sale_pnl = self._apply_trade(positions, lots, trade)
                 if sale_pnl is not None:
                     realized += sale_pnl
                 trade_index += 1
@@ -118,18 +121,22 @@ class PortfolioLedger:
         cash += sum((event.amount_usd for event in self.get_cash_events_through(as_of)), ZERO)
         realized: dict[str, Decimal] = {}
         positions: dict[str, PortfolioPosition] = {}
+        lots: dict[str, deque[tuple[Decimal, Decimal]]] = {}
         for trade in self.get_trades_through(as_of):
             cash = cash - trade.amount_usd if trade.is_buy else cash + trade.amount_usd
-            sale_pnl = self._apply_trade(positions, trade)
+            sale_pnl = self._apply_trade(positions, lots, trade)
             if sale_pnl is not None:
                 realized[trade.execution_id] = sale_pnl
 
         return PortfolioState(as_of, cash, positions, sum(realized.values(), ZERO)), realized
 
     @staticmethod
-    def _apply_trade(positions: dict[str, PortfolioPosition], trade: Trade) -> Decimal | None:
+    def _apply_trade(
+        positions: dict[str, PortfolioPosition], lots: dict[str, deque[tuple[Decimal, Decimal]]], trade: Trade
+    ) -> Decimal | None:
         position = positions.get(trade.ticker, PortfolioPosition(ZERO, ZERO))
         if trade.is_buy:
+            lots.setdefault(trade.ticker, deque()).append((trade.quantity, trade.amount_usd))
             positions[trade.ticker] = PortfolioPosition(
                 position.quantity + trade.quantity, position.cost_basis_usd + trade.amount_usd
             )
@@ -139,11 +146,24 @@ class PortfolioLedger:
                 f"Trade {trade.execution_id}: cannot sell {trade.quantity} {trade.ticker}; "
                 f"only {position.quantity} held"
             )
+        remaining_to_sell = trade.quantity
+        sold_cost = ZERO
+        ticker_lots = lots[trade.ticker]
+        while remaining_to_sell:
+            lot_quantity, lot_cost = ticker_lots.popleft()
+            if remaining_to_sell >= lot_quantity:
+                sold_cost += lot_cost
+                remaining_to_sell -= lot_quantity
+            else:
+                lot_cost_sold = lot_cost * remaining_to_sell / lot_quantity
+                sold_cost += lot_cost_sold
+                ticker_lots.appendleft((lot_quantity - remaining_to_sell, lot_cost - lot_cost_sold))
+                remaining_to_sell = ZERO
         remaining = position.quantity - trade.quantity
         if remaining:
-            sold_cost = position.cost_basis_usd * trade.quantity / position.quantity
-            positions[trade.ticker] = PortfolioPosition(remaining, position.cost_basis_usd - sold_cost)
+            remaining_cost = sum((cost for _, cost in ticker_lots), ZERO)
+            positions[trade.ticker] = PortfolioPosition(remaining, remaining_cost)
         else:
-            sold_cost = position.cost_basis_usd
             del positions[trade.ticker]
+            del lots[trade.ticker]
         return trade.amount_usd - sold_cost

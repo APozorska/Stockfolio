@@ -32,7 +32,7 @@ An unavailable diff or incomplete review must be reported as a limitation, not N
 
 Prioritize:
 
-- Financial precision, fees, average cost, fractional holdings and rounding.
+- Financial precision, purchase/sale fees, FIFO lot ordering, fractional holdings and rounding.
 - Date boundaries, stable event order, historical price lookup and missing-data behavior.
 - Strict input validation, duplicate handling and protection against overwriting input files.
 - Isolation of demo inputs from private configuration and workspaces.

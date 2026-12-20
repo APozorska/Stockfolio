@@ -134,7 +134,10 @@ Automatic schema migration is not available. Back up any existing database befor
 - Events are included through the end of the selected date, using each trade's recorded offset's local day and each
   cash movement's date. Trades are ordered by actual UTC time; equal instants retain insertion order.
 - A purchase fee increases the cost of the position; a sale fee reduces the proceeds.
-- A sale removes cost with the average cost method; realized P&L = proceeds after fee − removed cost.
+- A sale removes cost from the oldest remaining purchase lots for that ticker (FIFO), including purchase fees
+  proportionally when a lot is only partly sold. Realized P&L = proceeds after sale fee − removed FIFO lot cost.
+- The cost basis of open shares is the cost, including fees, of the remaining FIFO lots; unrealized P&L uses that
+  cost basis.
 - Selling more shares than held is an error.
 - Valuation uses the latest closing price on or before the selected date and shows its date. Without a price for
   an open position, the value is unavailable. Weights need a positive total value.

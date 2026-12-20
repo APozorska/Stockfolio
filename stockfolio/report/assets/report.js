@@ -363,7 +363,7 @@ function renderOpenPositions(p) {
     [position.weight == null ? "–" : `${position.weight.toFixed(2)}%`, "num"],
   ]);
   $("open-positions").innerHTML = table([
-    ["Ticker"], ["Shares", "num"], ["Avg cost", "num"], ["Cost basis", "num"], ["Close price", "num"], ["Price date"],
+    ["Ticker"], ["Shares", "num"], ["Unit cost", "num"], ["Cost basis", "num"], ["Close price", "num"], ["Price date"],
     ["Market value", "num"], ["Unrealized P&amp;L", "num"], ["Weight", "num"],
   ], rows, "No open positions.");
 }
@@ -396,12 +396,12 @@ function renderTrades(index) {
   $("trades").innerHTML = period +
     `<div class="trade-totals"><span>Total purchases: <strong>${money(totals.buy)}</strong></span>` +
     `<span>Total sales: <strong>${money(totals.sell)}</strong></span>` +
-    `<span>Realized P&amp;L: <strong class="${sign(totals.realized)}">${money(totals.realized)}</strong></span></div>` +
+    `<span>Realized P&amp;L (FIFO): <strong class="${sign(totals.realized)}">${money(totals.realized)}</strong></span></div>` +
     '<p class="muted note">Totals cover all filtered trades, across all pages. Purchases include fees; sales are after fees. ' +
-    "Realized P&amp;L of a sale = proceeds after fees − average cost of the shares sold. " +
+    "Realized P&amp;L = proceeds after fees − the cost of the oldest remaining purchase lots sold (FIFO). " +
     "Times use the offset recorded for each trade.</p>" +
     table([["Time"], ["Ticker"], ["Side"], ["Shares", "num"], ["Price", "num"], ["Fee", "num"], ["Total", "num"],
-      ["Realized P&amp;L", "num"]],
+      ["Realized P&amp;L (FIFO)", "num"]],
       page.items.map(trade => [
         [esc(trade.time)], [esc(trade.ticker), "ticker"], [trade.side === "BUY" ? "Buy" : "Sell"],
         [shares(trade.quantity), "num"], [`$${esc(trade.price)}`, "num"], [money(trade.fee), "num"], [money(trade.amount), "num"],

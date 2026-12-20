@@ -58,7 +58,7 @@ The report uses two columns on wide screens and one on narrow screens. Sections 
 - **Changes:** positions added or removed since the previous date, for both portfolios.
 - **Tracked positions:** model portfolio categories, weights and options, with your weights alongside when available.
 - **Estimated share adjustments:** estimated whole-share buys and sells towards the tracked weights.
-- **Trade history:** buys and sells, fees and realized P&L, with filters by stock and period.
+- **Trade history:** buys and sells, fees and realized P&L using FIFO, with filters by stock and period.
   Defaults to **Since previous date**. On the first date, select **All history** to see earlier trades.
 - **Deposits & withdrawals:** cash added to or taken out of your account.
   When available in a SQLite portfolio, other cash events are shown separately below.
@@ -80,11 +80,14 @@ the selected end date.
   day. Market value, weights and unrealized P&L use it.
 - **Execution price** comes from the broker trade and is used for purchase cost and sale proceeds. It is not
   replaced by the closing price, even when both occurred on the same day.
-- **Average cost** and **cost basis** include purchase fees. Sales use the average cost method.
+- **Cost basis** includes purchase fees for the remaining FIFO lots. The displayed unit cost is cost basis divided
+  by shares held; sales consume the oldest remaining lots first.
 - **Unrealized P&L** = market value − cost basis of the shares you still hold: a gain on paper that changes with the
   price.
-- **Realized P&L** of a sale = proceeds after fees − average cost of the shares sold; it no longer changes. The trade
+- **Realized P&L** of a sale = proceeds after fees − cost of the oldest remaining lots sold (FIFO); it no longer changes. The trade
   history shows it for every sale, and the summary card adds up all sales through the selected date.
+- FIFO lot costs also determine the cost basis of open shares and therefore their unrealized P&L. When a sale uses
+  only part of a lot, its purchase fee is allocated proportionally to the shares sold.
 - SQLite cash events for dividends, interest, taxes and other fees adjust cash on their dates. They are not deposits
   or withdrawals and do not change sale P&L. A fee included in a trade must not also be recorded as a cash event.
 - SEC fees are recorded as separate cash events rather than allocated to sales. Their cumulative amount is shown
