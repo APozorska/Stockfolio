@@ -59,8 +59,10 @@ StockfolioData/
 │   ├── portfolio.sqlite3  # broker trades and cash movements
 │   └── prices.csv         # closing prices (optional)
 ├── imports/
-│   └── broker/
-│       └── statement.xlsx # example broker export
+│   ├── broker/
+│   │   └── statement.xlsx # example broker export
+│   └── updates/
+│       └── weeks.txt      # text updates copied from another source
 ├── updates/
 │   └── raw.jsonl          # written by `import-updates`
 └── reports/
