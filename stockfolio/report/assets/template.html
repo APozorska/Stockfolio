@@ -37,7 +37,8 @@
           <p class="muted note">Δ: change vs the previous date in percentage points.</p>
           <p id="comparison-note" class="muted note" hidden>Arrows by my weight show the change vs the previous date.
             Difference = my weight − total tracked weight, in percentage points. Both portfolios use the selected date.
-            My average cost includes purchase fees; sales use the average cost method. If a ticker appears more than
+            Unit cost and cost basis include purchase fees. Sales use FIFO, consuming the oldest remaining lots first.
+            If a ticker appears more than
             once, its comparison is shown in the first row and uses its total tracked weight.</p>
         </section>
       </div>
@@ -81,7 +82,8 @@
         <section>
           <h2>My open positions</h2>
           <p class="muted note">Close price: the latest closing price on or before the selected date, from the day in
-            Price date. Avg cost and cost basis include purchase fees. Unrealized P&amp;L = market value − cost basis,
+            Price date. Unit cost and cost basis include purchase fees; cost basis reflects the remaining FIFO lots.
+            Unrealized P&amp;L = market value − cost basis,
             a gain on paper that changes with the price; realized P&amp;L of sales is in the trade history.</p>
           <div id="open-positions"></div>
         </section>

@@ -1,5 +1,9 @@
 import io
 import json
+import os
+import shutil
+import subprocess
+import sys
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
@@ -34,8 +38,9 @@ def report_data(path) -> dict:
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        (["--help"], ["import-updates", "report"]),
+        (["--help"], ["import-updates", "import-broker", "report"]),
         (["import-updates", "--help"], ["import-updates", "file"]),
+        (["import-broker", "--help"], ["--dry-run", "imports/broker"]),
         (["report", "--help"], ["--demo", "--as-of", "--output-path", "--excel", "--archive"]),
     ],
 )
@@ -109,6 +114,20 @@ def test_reports_errors_without_traceback(tmp_path):
     assert "missing.txt" in err
 
 
+def test_report_does_not_overwrite_broker_export(tmp_path, testdata_workspace):
+    directory = testdata_workspace.broker_import_dir
+    directory.mkdir(parents=True)
+    export = directory / "statement.xlsx"
+    export.write_bytes(b"synthetic workbook")
+    config = config_for(tmp_path, testdata_workspace.root)
+
+    code, _, err = run("report", "--output-path", str(export), config=config)
+
+    assert code == 1
+    assert "Refusing to overwrite input file" in err
+    assert export.read_bytes() == b"synthetic workbook"
+
+
 def test_reports_invalid_update_fields_without_traceback(tmp_path):
     workspace = tmp_path / "workspace"
     updates = workspace / "updates" / "raw.jsonl"
@@ -151,10 +170,22 @@ def test_demo_builds_report(tmp_path):
     assert run("report", "--demo", "--output-path", str(output), config=config)[0] == 0
 
 
+def test_missing_required_dependencies_stop_cli_startup():
+    env = {**os.environ, "PYTHONPATH": ""}
+    result = subprocess.run(
+        [sys.executable, "-S", "-m", "stockfolio.run", "--help"],
+        cwd=Path(__file__).resolve().parent.parent, env=env, capture_output=True, text=True,
+    )
+    assert result.returncode != 0
+    assert "ModuleNotFoundError: No module named" in result.stderr
+
+
 @pytest.fixture
 def demo_source(tmp_path, monkeypatch):
     demo_dir = tmp_path / "examples" / "demo"
     (demo_dir / "portfolio").mkdir(parents=True)
+    repo_demo = Path(__file__).resolve().parent.parent / "examples" / "demo"
+    shutil.copyfile(repo_demo / "portfolio" / "demo_export.xlsx", demo_dir / "portfolio" / "demo_export.xlsx")
     (demo_dir / "updates.txt").write_text(
         "DATE: 2026-10-09\n99:1 EQUITY:OPTIONS RATIO\nCASH: 100%\n", encoding="utf-8",
     )

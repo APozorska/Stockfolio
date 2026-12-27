@@ -3,9 +3,8 @@ from decimal import Decimal
 
 import pytest
 
-from stockfolio.portfolio.csv_store import PortfolioCsvStore
 from stockfolio.portfolio.records import PortfolioPosition, PortfolioState
-from stockfolio.portfolio.ledger import PortfolioLedger
+from stockfolio.portfolio.sqlite_store import PortfolioSqliteStore
 from stockfolio.portfolio.valuation import MissingPriceError, Valuator
 from stockfolio.prices.csv_store import PriceCsvStore
 from stockfolio.prices.price_book import ClosingPrice, PriceBook
@@ -14,7 +13,7 @@ from stockfolio.prices.price_book import ClosingPrice, PriceBook
 @pytest.fixture
 def portfolio(testdata_portfolio_dir):
     """The test data ledger as a PortfolioLedger."""
-    return PortfolioLedger.from_store(PortfolioCsvStore(testdata_portfolio_dir / "transactions.csv", testdata_portfolio_dir / "cash_flows.csv"))
+    return PortfolioSqliteStore(testdata_portfolio_dir / "portfolio.sqlite3").load()
 
 
 @pytest.fixture
@@ -37,8 +36,8 @@ def test_values_with_latest_close(portfolio, prices):
     assert abc.market_value_usd == Decimal("1035.00")
     assert valuation.stocks_usd == Decimal("1035.00")
     assert valuation.total_value_usd == Decimal("2002.00")
-    assert valuation.unrealized_pnl_usd == Decimal("103.80")
-    assert valuation.realized_pnl_usd == Decimal("98.20")
+    assert valuation.unrealized_pnl_usd == Decimal("83.60")
+    assert valuation.realized_pnl_usd == Decimal("118.40")
     assert abc.weight_pct.quantize(Decimal("0.01")) == Decimal("51.70")
     assert valuation.cash_pct.quantize(Decimal("0.01")) == Decimal("48.30")
 

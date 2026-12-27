@@ -9,7 +9,7 @@ from stockfolio.updates.records import (
 
 class UpdateParser:
     """
-    Recognizes updates in this format (see docs/update-format.md):
+    Recognizes updates in this format (see docs/tracked-data.md):
 
         95:5 EQUITY:OPTIONS RATIO              header, required as the first line
         7 POSITIONS                            optional count
