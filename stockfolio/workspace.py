@@ -16,7 +16,7 @@ class Workspace:
     A directory with private inputs and generated reports, kept outside the repository.
 
     Layout:
-        imports/    broker/ XLSX exports
+        imports/    broker/ XLSX exports, updates/ text updates
         portfolio/  portfolio.sqlite3, prices.csv
         updates/    raw.jsonl
         reports/    report.html and optional exports
@@ -82,6 +82,10 @@ class Workspace:
         return self.root / "imports" / "broker"
 
     @property
+    def update_import_dir(self) -> Path:
+        return self.root / "imports" / "updates"
+
+    @property
     def prices_file(self) -> Path:
         return self.portfolio_dir / "prices.csv"
 
@@ -112,9 +116,23 @@ class Workspace:
             if path.suffix.lower() == ".xlsx" and path.is_file() and not path.name.startswith("~$")
         ))
 
+    def update_exports(self) -> tuple[Path, ...]:
+        """Return TXT files directly in the tracked-update import folder, or an empty tuple if it is absent."""
+        try:
+            entries = tuple(self.update_import_dir.iterdir())
+        except FileNotFoundError:
+            return ()
+        return tuple(sorted(
+            path for path in entries
+            if path.suffix.lower() == ".txt" and path.is_file() and not path.name.startswith("~$")
+        ))
+
     def get_input_files(self) -> tuple[Path, ...]:
         """Return the input files that generated reports must never overwrite."""
-        return (*self.broker_exports(), self.portfolio_database, self.prices_file, self.updates_file)
+        return (
+            *self.broker_exports(), *self.update_exports(), self.portfolio_database,
+            self.prices_file, self.updates_file,
+        )
 
     def __repr__(self) -> str:
         return f"Workspace({str(self.root)!r})"

@@ -57,7 +57,6 @@ def test_dispatches_help_without_loading_workspace(args, expected, tmp_path):
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        (["import-updates"], "file"),
         (["report", "--as-of", "not-a-date"], "--as-of"),
         (["demo", "--excel"], "invalid choice: 'demo'"),
     ],
@@ -96,6 +95,18 @@ def test_import_updates_and_report(tmp_path, testdata_workspace):
     assert len(list((testdata_workspace.reports_dir / "history").glob("report_*.html"))) == 1
     data = report_data(output)
     assert [p["date"] for p in data["points"]] == ["2026-11-20", "2026-11-28"]
+
+
+def test_import_updates_defaults_to_the_only_workspace_txt(tmp_path, testdata_workspace):
+    update_file = testdata_workspace.root / "imports" / "updates" / "weeks.txt"
+    update_file.parent.mkdir(parents=True)
+    update_file.write_text("DATE: 2026-11-20\n95:5 EQUITY:OPTIONS RATIO\n", encoding="utf-8")
+    config = config_for(tmp_path, testdata_workspace.root)
+
+    code, output, _ = run("import-updates", config=config)
+
+    assert code == 0
+    assert f"Updates imported -> {testdata_workspace.updates_file}" in output
 
 
 def test_reports_errors_without_traceback(tmp_path):

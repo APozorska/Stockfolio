@@ -22,8 +22,12 @@ DATE: 2026-11-27
 ```
 
 ```powershell
-python -m stockfolio.run import-updates weeks.txt
+python -m stockfolio.run import-updates
+python -m stockfolio.run import-updates "D:\Exports\other-weeks.txt"
 ```
+
+Place one `.txt` file in `<workspace>/imports/updates/` to use the default selection. An explicit path overrides
+the folder and may select a file from anywhere. The import stops when the folder has no text file or more than one.
 
 The import stops with an error, and adds nothing, when a date is invalid, text appears before the first `DATE:`
 line, or an update has no portfolio header. Updates already in the workspace are skipped, so the same file can be

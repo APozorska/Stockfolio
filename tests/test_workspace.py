@@ -1,5 +1,6 @@
 import pytest
 
+from stockfolio.cli.import_updates import _select_update_file
 from stockfolio.workspace import Workspace
 from stockfolio.portfolio.sqlite_store import PortfolioSqliteStore
 
@@ -61,3 +62,36 @@ def test_broker_exports_are_protected_workspace_inputs(tmp_path):
     for path in exports:
         path.write_bytes(b"synthetic")
     assert all(path in workspace.get_input_files() for path in exports)
+
+
+def test_update_exports_are_protected_workspace_inputs(tmp_path):
+    workspace = Workspace(tmp_path)
+    workspace.update_import_dir.mkdir(parents=True)
+    exports = [workspace.update_import_dir / "first.txt", workspace.update_import_dir / "second.TXT"]
+    for path in exports:
+        path.write_text("DATE: 2026-11-20\n95:5 EQUITY:OPTIONS RATIO\n", encoding="utf-8")
+    assert all(path in workspace.get_input_files() for path in exports)
+
+
+def test_update_file_selector_uses_the_only_import(tmp_path):
+    workspace = Workspace(tmp_path)
+    workspace.update_import_dir.mkdir(parents=True)
+    update = workspace.update_import_dir / "weeks.txt"
+    update.write_text("synthetic", encoding="utf-8")
+
+    assert _select_update_file(workspace, None) == update
+    explicit = tmp_path / "other.txt"
+    assert _select_update_file(workspace, explicit) == explicit
+
+
+def test_update_file_selector_rejects_missing_or_multiple_imports(tmp_path):
+    workspace = Workspace(tmp_path)
+
+    with pytest.raises(ValueError, match="No TXT update file"):
+        _select_update_file(workspace, None)
+
+    workspace.update_import_dir.mkdir(parents=True)
+    (workspace.update_import_dir / "one.txt").write_text("synthetic", encoding="utf-8")
+    (workspace.update_import_dir / "two.txt").write_text("synthetic", encoding="utf-8")
+    with pytest.raises(ValueError, match="Multiple TXT update files"):
+        _select_update_file(workspace, None)
