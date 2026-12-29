@@ -109,8 +109,8 @@ the selected end date.
 - Actions use whole shares only. Sales are limited to the whole shares held, so fractional holdings remain.
   The table shows shares before and after the action, with the whole-share target below when it differs.
 - Weights of tickers with options are treated as share allocations; option contracts are not estimated.
-- Without a closing price the estimate is **Not calculated**. Your positions missing from the update are marked
-  **Review**, not sold.
+- Positions held only in your portfolio have a zero target, so the estimate sells all whole shares held; fractional
+  shares remain. Without a closing price the estimate is **Not calculated**.
 - Fees, available cash and trading limits are ignored. This is an estimate, not an order.
 
 ## Warnings

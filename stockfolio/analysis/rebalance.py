@@ -28,11 +28,11 @@ class ShareAdjustment:
 
     Attributes:
         ticker: Stock symbol.
-        action: Buy, sell or hold; review when the ticker is not in the update; not calculated without a price.
+        action: Buy, sell or hold; review without a target or holding; not calculated without a price.
         current_shares: Shares held now.
         current_value_usd: Market value of the shares held now.
-        target_value_usd: Tracked weight × portfolio value; None for review.
-        target_shares: Target value ÷ closing price, rounded to whole shares; None without a price.
+        target_value_usd: Target weight × portfolio value; None for review.
+        target_shares: Target value ÷ closing price, rounded to whole shares; None for review or without a price.
         change_shares: Whole-share adjustment; sales cannot exceed the whole shares held.
         price: Closing price used for the estimate.
     """
@@ -51,9 +51,9 @@ class RebalancePlan:
     """
     Whole-share trades that would move personal weights to the tracked weights.
 
-    Target value = tracked weight × personal portfolio value, rounded to whole shares.
-    Weights of tickers listed with option legs are treated as share allocations. Positions missing from
-    the update are flagged for review instead of being sold. Fees and trading limits are ignored.
+    Target value = tracked weight × personal portfolio value, rounded to whole shares. Positions held only
+    personally have a zero target; only whole shares can be estimated for sale. Weights of tickers listed with
+    option legs are treated as share allocations. Fees and trading limits are ignored.
     """
 
     def __init__(self, adjustments: Iterable[ShareAdjustment]):
@@ -77,11 +77,12 @@ class RebalancePlan:
             held = valuation.positions.get(row.ticker)
             current_shares = held.quantity if held else ZERO
             current_value = held.market_value_usd if held else ZERO
-            if row.tracked_pct is None:
+            if row.tracked_pct is None and held is None:
                 adjustments.append(ShareAdjustment(row.ticker, ShareAction.REVIEW, current_shares, current_value))
                 continue
 
-            target_value = total * row.tracked_pct / HUNDRED
+            target_weight = row.tracked_pct if row.tracked_pct is not None else ZERO
+            target_value = total * target_weight / HUNDRED
             price = prices.find_latest(row.ticker, valuation.as_of)
             if price is None:
                 adjustments.append(ShareAdjustment(

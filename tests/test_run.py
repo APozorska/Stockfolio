@@ -490,7 +490,7 @@ def test_demo_builds_report(tmp_path):
     assert today["is_today"] and today["comparison"] is not None
     assert "KITE (2026-09-25, 19 days old)" in today["personal"]["warning"]
     actions = {item["ticker"]: item["action"] for item in data["points"][5]["comparison"]["share_plan"]}
-    assert (actions["JOLT"], actions["FLUX"], actions["KITE"]) == ("not_calculated", "not_calculated", "review")
+    assert (actions["JOLT"], actions["FLUX"], actions["KITE"]) == ("not_calculated", "not_calculated", "sell")
 
     assert run("report", "--demo", "--output-path", str(output), config=config)[0] == 0
 

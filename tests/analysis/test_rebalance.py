@@ -23,11 +23,11 @@ def buy(ticker: str, quantity: str, price: str) -> Trade:
 def test_estimates_trades():
     """
     In a 1000 USD portfolio: ABC 40% at 100 → buy 2 more; NEW 9% at 50 → buy 2; CUT 5% at 50 → sell 1;
-    OPT and MIX with option legs are treated as shares; OLD is not in the update → review; NOP has no price.
+    OPT and MIX with option legs are treated as shares; OLD is not in the update → sell whole shares; NOP has no price.
     A price after the valuation day is ignored.
     """
     portfolio = PortfolioLedger(
-        [buy("ABC", "2", "100"), buy("OLD", "2", "100"), buy("CUT", "2", "50")],
+        [buy("ABC", "2", "100"), buy("OLD", "2.6", "100"), buy("CUT", "2", "50")],
         [CashMovement("deposit", DAY, "DEPOSIT", Decimal("1000"))],
     )
     prices = PriceBook([
@@ -58,8 +58,11 @@ def test_estimates_trades():
     assert (new.action, new.target_shares, new.current_value_usd, new.target_value_usd) == (ShareAction.BUY, 2, 0, 90)
     cut = plan["CUT"]
     assert (cut.action, cut.target_shares, cut.change_shares) == (ShareAction.SELL, 1, -1)
-    assert plan["OLD"].action == ShareAction.REVIEW
-    assert plan["OLD"].target_value_usd is None
+    old = plan["OLD"]
+    assert (old.action, old.current_shares, old.target_value_usd, old.target_shares, old.change_shares) == (
+        ShareAction.SELL, Decimal("2.6"), Decimal("0"), Decimal("0"), Decimal("-2"),
+    )
+    assert old.current_shares + old.change_shares == Decimal("0.6")
     assert (plan["OPT"].action, plan["OPT"].target_shares) == (ShareAction.BUY, 3)
     assert (plan["MIX"].action, plan["MIX"].target_shares) == (ShareAction.BUY, 2)
     assert plan["NOP"].action == ShareAction.NOT_CALCULATED
