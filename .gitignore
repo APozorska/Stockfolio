@@ -13,6 +13,7 @@ __pycache__/
 
 # Private settings
 /stockfolio.toml
+/.conf
 *.sqlite3
 *.sqlite3-journal
 *.sqlite3-wal

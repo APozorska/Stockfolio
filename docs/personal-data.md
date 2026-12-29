@@ -1,7 +1,7 @@
 # Personal data
 
 Import trades and cash movements from a broker Excel export into the local SQLite portfolio. Closing prices
-remain in a separate CSV file. See [Workspace](workspace.md) for private data and paths.
+remain in a separate CSV file and can be imported from Twelve Data. See [Workspace](workspace.md) for private data and paths.
 
 ## prices.csv
 
@@ -17,6 +17,68 @@ Use a comma as the separator, a decimal point and UTF-8. The first row is the he
 
 Use at most one closing price per date and ticker. These are not execution prices. Prices for tickers you do not
 hold are used by the rebalancing estimate. This file is optional, but open positions need prices for valuation.
+
+## Twelve Data price import
+
+`import-prices` downloads daily closing candles from Twelve Data and merges them into `<workspace>/portfolio/prices.csv`.
+It requests symbols found in portfolio trades and parsed tracked updates, starting from the earliest portfolio trade
+and ending at the previous local calendar day to avoid importing an unfinished current-day candle. The report itself
+does not make network requests.
+The API request's upper timestamp uses the current local clock time on the day after each requested range end, so the
+final daily close is included without a hard-coded time. Any returned candle dated after the requested end date is
+discarded.
+
+The Basic plan allows 8 API credits per minute and 800 per day. This importer spaces requests to stay within the
+minute limit. Historical data was tested for AAPL in a recent range and in January 2020; verify that your own
+earliest required date is available before relying on a full import.
+
+From the repository root, copy the example and replace its placeholder with your Twelve Data API key:
+
+```bash
+cp .conf.example .conf
+```
+
+Edit `.conf` and set your key:
+
+```toml
+twelve_data_api_key = "your-twelve-data-api-key"
+```
+
+`.conf` is ignored by Git. Keep it private and do not commit or share it. Then run the command from the repository root:
+
+```bash
+python -m stockfolio.run import-prices
+```
+
+By default, the command starts at the earliest portfolio trade and ends yesterday. To import a smaller window, pass
+inclusive bounds with `--from-date` and `--to-date`; `--to-date` cannot be today or a future date:
+
+```bash
+python -m stockfolio.run import-prices --from-date 2025-01-01 --to-date 2025-06-30
+```
+
+For each ticker, the importer still skips dates through its latest stored close and requests only the later part of
+the selected window. This supports importing long histories in chronological chunks, but it does not backfill gaps
+before the latest stored close.
+
+The key is read from `.conf` and sent to Twelve Data as required by its API.
+Only ticker symbols and the requested date range are sent, not trades, quantities, cash movements or account values.
+The symbols can still reveal securities held or considered, so use the command only if that disclosure is acceptable.
+Twelve Data's split adjustment semantics for these closes have not been verified here; confirm them before
+relying on imported prices for long-range portfolio valuation.
+
+Requests are made in date chunks for ranges longer than ten years; the endpoint's 5,000-candle limit is checked to
+avoid silently accepting a truncated chunk.
+Existing price rows are preserved. Re-importing identical prices adds no duplicate rows. For each ticker, the importer
+skips the API request when stored prices already reach the requested end date; otherwise it requests only dates after
+that ticker's latest stored price. It prints progress and saves each ticker before moving to the next one, so prices
+already saved remain in the CSV if a later request fails. This incremental check does not detect missing older days
+before the latest stored price. If Twelve Data returns a different close for an existing ticker and date, that ticker's
+additions are rejected and the import stops so the discrepancy can be reviewed. Tickers that Twelve Data explicitly
+rejects as unknown, returns no prices for, or denies access to a required data feed for are reported and skipped so
+other tickers can still be imported. Other API, authentication, rate-limit and malformed-response errors stop the import.
+This importer is intended for USD-listed symbols supported by the portfolio workflow. Check Twelve Data's data terms
+before using or redistributing imported prices.
 
 ## Broker Excel import
 

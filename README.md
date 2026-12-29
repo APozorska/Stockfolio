@@ -10,7 +10,10 @@ It turns your trade history and the updates into a single offline HTML report:
 - **comparison:** your weight vs the tracked weight, new and closed positions on both sides, and estimated
   whole-share trades that would bring your weights closer to the latest update.
 
-Everything runs locally from CSV, Excel and text files or a local SQLite database. No data is sent anywhere.
+Reports and calculations run locally from CSV, Excel and text files or a local SQLite database. By default, no data is
+sent anywhere. The optional `import-prices` command contacts Twelve Data with ticker symbols and a date range to retrieve
+daily closing prices. It does not send trades or account values, but the ticker list may reveal securities held or
+considered.
 
 **[Demo report](https://apozorska.github.io/Stockfolio/demo/)**: the report built from the synthetic sample data in
 [examples/demo](examples/demo), regenerated on every push to `main`.  
@@ -85,6 +88,8 @@ python -m stockfolio.run import-updates "D:\Exports\weeks.txt"             # imp
 python -m stockfolio.run import-broker --dry-run                            # preview the only XLSX in imports/broker/
 python -m stockfolio.run import-broker                                      # import after reviewing the preview
 python -m stockfolio.run import-broker "D:\Exports\other.xlsx" --dry-run    # preview an alternate export
+python -m stockfolio.run import-prices                                      # fetch Twelve Data daily closes (requires .conf)
+python -m stockfolio.run import-prices --from-date 2025-01-01 --to-date 2025-06-30  # import a specific date range
 python -m stockfolio.run report                                             # the state for today
 python -m stockfolio.run report --as-of 2026-11-20                          # the state on another day
 python -m stockfolio.run report --output-path ..\custom.html                # HTML outside the repository
@@ -95,6 +100,10 @@ python -m stockfolio.run report --archive                                   # al
 Preview the broker export before importing it. Read the [broker import guide](docs/personal-data.md#broker-excel-import)
 for supported layouts, first-import requirements and limitations before saving data. Without an explicit path,
 the folder `<workspace>/imports/broker/` must contain exactly one XLSX file. An explicit path overrides this selection.
+
+Before running `import-prices`, copy `.conf.example` to `.conf` in the repository root and add your Twelve Data API
+key. The local `.conf` file is ignored by Git. See the
+[Twelve Data price import guide](docs/personal-data.md#twelve-data-price-import) for setup and data-sharing details.
 
 ### Optional broker import notebook
 
@@ -186,6 +195,7 @@ Stockfolio/
 │   ├── run.py                      # CLI entry point: parse arguments, dispatch and report errors
 │   ├── cli/                        # command argument definitions and orchestration
 │   │   ├── import_broker.py        # coordinate broker validation and SQLite import
+│   │   ├── import_prices.py        # coordinate Twelve Data price import into the workspace
 │   │   ├── import_updates.py       # coordinate update validation, import and user messages
 │   │   └── report.py               # coordinate private/demo inputs, HTML, Excel and archiving
 │   ├── workspace.py                # workspace configuration and input/output file paths
@@ -208,8 +218,9 @@ Stockfolio/
 │   │   ├── schema.sql              # SQLite tables, constraints and indexes
 │   │   ├── ledger.py               # reconstruct holdings, cash and realized P&L on a date
 │   │   └── valuation.py            # market value, weights and unrealized P&L
-│   ├── prices/                     # closing price storage and lookup
-│   │   ├── csv_store.py            # reads and validates prices.csv
+│   ├── prices/                     # closing price import, storage and lookup
+│   │   ├── csv_store.py            # reads, validates and merges prices.csv
+│   │   ├── provider.py             # fetches daily candles from Twelve Data
 │   │   └── price_book.py           # closing prices by ticker and day
 │   ├── analysis/                   # allocation comparison and rebalancing estimates
 │   │   ├── allocation.py           # your weights vs a tracked update
@@ -268,6 +279,8 @@ Created locally and ignored by Git:
 - `import-updates FILE` runs flow 1a.
 - `import-broker [FILE]` runs flow 1b and imports a supported broker export into SQLite; without `FILE`, it uses
   the only XLSX file in `<workspace>/imports/broker/`.
+- `import-prices` optionally sends ticker symbols and a date range to Twelve Data and merges daily closes into
+  `<workspace>/portfolio/prices.csv`; reports themselves remain offline.
 - `report` runs the available parts of steps 2–7, using tracked updates, your portfolio or both.
 - `report --demo` uses synthetic inputs instead, without accessing your private workspace.
 

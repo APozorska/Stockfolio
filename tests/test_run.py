@@ -5,12 +5,23 @@ import shutil
 import subprocess
 import sys
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from stockfolio.cli import report
+from stockfolio.cli import import_prices, report
+from stockfolio.prices.csv_store import PriceCsvStore
+from stockfolio.prices.price_book import ClosingPrice
+from stockfolio.prices.provider import (
+    NoPriceDataError,
+    ProviderDataAccessError,
+    UnsupportedSymbolError,
+)
 from stockfolio.run import main
+from stockfolio.updates.records import RawUpdate
+from stockfolio.updates.store import RawUpdateStore
 
 
 def run(*args: str, config: Path | None = None) -> tuple[int, str, str]:
@@ -38,9 +49,10 @@ def report_data(path) -> dict:
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        (["--help"], ["import-updates", "import-broker", "report"]),
+        (["--help"], ["import-updates", "import-broker", "import-prices", "report"]),
         (["import-updates", "--help"], ["import-updates", "file"]),
         (["import-broker", "--help"], ["--dry-run", "imports/broker"]),
+        (["import-prices", "--help"], ["import-prices", "--from-date", "--to-date"]),
         (["report", "--help"], ["--demo", "--as-of", "--output-path", "--excel", "--archive"]),
     ],
 )
@@ -107,6 +119,308 @@ def test_import_updates_defaults_to_the_only_workspace_txt(tmp_path, testdata_wo
 
     assert code == 0
     assert f"Updates imported -> {testdata_workspace.updates_file}" in output
+
+
+def test_import_prices_fetches_personal_and_tracked_tickers(tmp_path, testdata_workspace, monkeypatch):
+    class FrozenDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 11, 22)
+
+    calls = []
+
+    class FakePriceProvider:
+        def __init__(self, api_key):
+            assert api_key == "test-key"
+
+        def get_daily_closes(self, ticker, start, end):
+            calls.append((ticker, start, end))
+            return [ClosingPrice(date(2026, 11, 21), ticker, Decimal("116.00"))]
+
+    testdata_workspace.prices_file.write_text("date,ticker,close_usd\n", encoding="utf-8")
+    provider_config = tmp_path / ".conf"
+    provider_config.write_text('twelve_data_api_key = "test-key"\n', encoding="utf-8")
+    monkeypatch.setattr(import_prices, "PRICE_CONFIG_PATH", provider_config)
+    monkeypatch.setattr(import_prices, "date", FrozenDate)
+    monkeypatch.setattr(import_prices, "PriceProvider", FakePriceProvider)
+    RawUpdateStore(testdata_workspace.updates_file).add([
+        RawUpdate(
+            "tracked-1",
+            "2026-11-20T12:00:00+00:00",
+            "95:5 EQUITY:OPTIONS RATIO\n50% - $XYZ\nodd line\nCASH: 50%",
+            "test",
+        )
+    ])
+    config = config_for(tmp_path, testdata_workspace.root)
+
+    code, output, error = run("import-prices", config=config)
+
+    assert (code, error) == (0, "")
+    assert calls == [
+        ("ABC", date(2026, 11, 16), date(2026, 11, 21)),
+        ("XYZ", date(2026, 11, 16), date(2026, 11, 21)),
+    ]
+    assert output == (
+        "  ? 2026-11-20: unrecognized line: odd line\n"
+        "Fetching daily prices for ABC (1/2) from 2026-11-16 through 2026-11-21...\n"
+        "Saved 1 new row for ABC (1 daily price fetched).\n"
+        "Fetching daily prices for XYZ (2/2) from 2026-11-16 through 2026-11-21...\n"
+        "Saved 1 new row for XYZ (1 daily price fetched).\n"
+        f"Prices imported: 2 new rows through 2026-11-21 -> {testdata_workspace.prices_file}\n"
+    )
+    prices = testdata_workspace.prices_file.read_text(encoding="utf-8")
+    assert "2026-11-21,ABC,116.00" in prices
+    assert "2026-11-21,XYZ,116.00" in prices
+
+
+def test_import_prices_skips_current_prices_and_fetches_only_after_latest_close(
+    tmp_path, testdata_workspace, monkeypatch
+):
+    class FrozenDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 11, 22)
+
+    calls = []
+
+    class FakePriceProvider:
+        def __init__(self, api_key):
+            assert api_key == "test-key"
+
+        def get_daily_closes(self, ticker, start, end):
+            calls.append((ticker, start, end))
+            return [ClosingPrice(end, ticker, Decimal("116.00"))]
+
+    testdata_workspace.prices_file.write_text("date,ticker,close_usd\n", encoding="utf-8")
+    PriceCsvStore(testdata_workspace.prices_file).add([
+        ClosingPrice(date(2026, 11, 21), "ABC", Decimal("115.00")),
+        ClosingPrice(date(2026, 11, 19), "DEF", Decimal("114.00")),
+    ])
+    provider_config = tmp_path / ".conf"
+    provider_config.write_text('twelve_data_api_key = "test-key"\n', encoding="utf-8")
+    monkeypatch.setattr(import_prices, "PRICE_CONFIG_PATH", provider_config)
+    monkeypatch.setattr(import_prices, "date", FrozenDate)
+    monkeypatch.setattr(import_prices, "PriceProvider", FakePriceProvider)
+    RawUpdateStore(testdata_workspace.updates_file).add([
+        RawUpdate(
+            "tracked-1",
+            "2026-11-20T12:00:00+00:00",
+            "95:5 EQUITY:OPTIONS RATIO\n25% - $DEF\n25% - $XYZ\nCASH: 50%",
+            "test",
+        )
+    ])
+    config = config_for(tmp_path, testdata_workspace.root)
+
+    code, output, error = run("import-prices", config=config)
+
+    assert (code, error) == (0, "")
+    assert calls == [
+        ("DEF", date(2026, 11, 20), date(2026, 11, 21)),
+        ("XYZ", date(2026, 11, 16), date(2026, 11, 21)),
+    ]
+    assert output == (
+        "Skipping ABC: stored prices already reach 2026-11-21.\n"
+        "Fetching daily prices for DEF (2/3) from 2026-11-20 through 2026-11-21...\n"
+        "Saved 1 new row for DEF (1 daily price fetched).\n"
+        "Fetching daily prices for XYZ (3/3) from 2026-11-16 through 2026-11-21...\n"
+        "Saved 1 new row for XYZ (1 daily price fetched).\n"
+        f"Prices imported: 2 new rows through 2026-11-21 -> {testdata_workspace.prices_file}\n"
+    )
+
+
+def test_import_prices_accepts_explicit_date_range(tmp_path, testdata_workspace, monkeypatch):
+    class FrozenDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 11, 22)
+
+    calls = []
+
+    class FakePriceProvider:
+        def __init__(self, api_key):
+            assert api_key == "test-key"
+
+        def get_daily_closes(self, ticker, start, end):
+            calls.append((ticker, start, end))
+            return [ClosingPrice(end, ticker, Decimal("116.00"))]
+
+    testdata_workspace.prices_file.write_text("date,ticker,close_usd\n", encoding="utf-8")
+    provider_config = tmp_path / ".conf"
+    provider_config.write_text('twelve_data_api_key = "test-key"\n', encoding="utf-8")
+    monkeypatch.setattr(import_prices, "PRICE_CONFIG_PATH", provider_config)
+    monkeypatch.setattr(import_prices, "date", FrozenDate)
+    monkeypatch.setattr(import_prices, "PriceProvider", FakePriceProvider)
+    config = config_for(tmp_path, testdata_workspace.root)
+
+    code, output, error = run(
+        "import-prices", "--from-date", "2026-11-18", "--to-date", "2026-11-20", config=config
+    )
+
+    assert (code, error) == (0, "")
+    assert calls == [("ABC", date(2026, 11, 18), date(2026, 11, 20))]
+    assert "Fetching daily prices for ABC (1/1) from 2026-11-18 through 2026-11-20...\n" in output
+    assert "Prices imported: 1 new row through 2026-11-20" in output
+
+
+def test_import_prices_rejects_end_date_after_latest_completed_close(
+    tmp_path, testdata_workspace, monkeypatch
+):
+    class FrozenDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 11, 22)
+
+    provider_config = tmp_path / ".conf"
+    provider_config.write_text('twelve_data_api_key = "test-key"\n', encoding="utf-8")
+    monkeypatch.setattr(import_prices, "PRICE_CONFIG_PATH", provider_config)
+    monkeypatch.setattr(import_prices, "date", FrozenDate)
+    config = config_for(tmp_path, testdata_workspace.root)
+
+    code, output, error = run("import-prices", "--to-date", "2026-11-22", config=config)
+
+    assert (code, output) == (1, "")
+    assert "after the latest completed date 2026-11-21" in error
+
+
+def test_import_prices_skips_unsupported_ticker_and_saves_other_prices(
+    tmp_path, testdata_workspace, monkeypatch
+):
+    class FrozenDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 11, 22)
+
+    calls = []
+
+    class FakePriceProvider:
+        def __init__(self, api_key):
+            assert api_key == "test-key"
+
+        def get_daily_closes(self, ticker, start, end):
+            calls.append(ticker)
+            if ticker == "ABC":
+                raise UnsupportedSymbolError(
+                    "Twelve Data does not recognize symbol ABC: symbol is invalid"
+                )
+            if ticker == "XYZ":
+                raise NoPriceDataError(
+                    "Twelve Data returned no daily prices for XYZ from 2026-11-16 through 2026-11-21"
+                )
+            if ticker == "FSLR":
+                raise ProviderDataAccessError(
+                    "Twelve Data denied access to the data feed for FSLR: "
+                    "You are not authorized to access OCEA data."
+                )
+            return [ClosingPrice(date(2026, 11, 21), ticker, Decimal("116.00"))]
+
+    testdata_workspace.prices_file.write_text("date,ticker,close_usd\n", encoding="utf-8")
+    provider_config = tmp_path / ".conf"
+    provider_config.write_text('twelve_data_api_key = "test-key"\n', encoding="utf-8")
+    monkeypatch.setattr(import_prices, "PRICE_CONFIG_PATH", provider_config)
+    monkeypatch.setattr(import_prices, "date", FrozenDate)
+    monkeypatch.setattr(import_prices, "PriceProvider", FakePriceProvider)
+    RawUpdateStore(testdata_workspace.updates_file).add([
+        RawUpdate(
+            "tracked-1",
+            "2026-11-20T12:00:00+00:00",
+            "95:5 EQUITY:OPTIONS RATIO\n25% - $XYZ\n25% - $DEF\n25% - $FSLR\nCASH: 25%",
+            "test",
+        )
+    ])
+    config = config_for(tmp_path, testdata_workspace.root)
+
+    code, output, error = run("import-prices", config=config)
+
+    assert (code, error) == (0, "")
+    assert calls == ["ABC", "DEF", "FSLR", "XYZ"]
+    assert output == (
+        "Fetching daily prices for ABC (1/4) from 2026-11-16 through 2026-11-21...\n"
+        "warning: skipping unsupported ticker ABC: "
+        "Twelve Data does not recognize symbol ABC: symbol is invalid\n"
+        "Fetching daily prices for DEF (2/4) from 2026-11-16 through 2026-11-21...\n"
+        "Saved 1 new row for DEF (1 daily price fetched).\n"
+        "Fetching daily prices for FSLR (3/4) from 2026-11-16 through 2026-11-21...\n"
+        "warning: skipping ticker FSLR because its data feed is restricted: "
+        "Twelve Data denied access to the data feed for FSLR: "
+        "You are not authorized to access OCEA data.\n"
+        "Fetching daily prices for XYZ (4/4) from 2026-11-16 through 2026-11-21...\n"
+        "warning: skipping ticker XYZ with no returned prices: "
+        "Twelve Data returned no daily prices for XYZ from 2026-11-16 through 2026-11-21\n"
+        f"Prices imported: 1 new row through 2026-11-21 -> {testdata_workspace.prices_file}\n"
+    )
+    imported = [
+        price for price in PriceCsvStore(testdata_workspace.prices_file).load()
+        if price.date == date(2026, 11, 21)
+    ]
+    assert imported == [ClosingPrice(date(2026, 11, 21), "DEF", Decimal("116.00"))]
+
+
+def test_import_prices_keeps_prior_ticker_when_later_request_fails(
+    tmp_path, testdata_workspace, monkeypatch
+):
+    class FrozenDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 11, 22)
+
+    class FakePriceProvider:
+        def __init__(self, api_key):
+            assert api_key == "test-key"
+
+        def get_daily_closes(self, ticker, start, end):
+            if ticker == "XYZ":
+                raise ValueError("Twelve Data request failed")
+            return [ClosingPrice(date(2026, 11, 21), ticker, Decimal("116.00"))]
+
+    testdata_workspace.prices_file.write_text("date,ticker,close_usd\n", encoding="utf-8")
+    provider_config = tmp_path / ".conf"
+    provider_config.write_text('twelve_data_api_key = "test-key"\n', encoding="utf-8")
+    monkeypatch.setattr(import_prices, "PRICE_CONFIG_PATH", provider_config)
+    monkeypatch.setattr(import_prices, "date", FrozenDate)
+    monkeypatch.setattr(import_prices, "PriceProvider", FakePriceProvider)
+    RawUpdateStore(testdata_workspace.updates_file).add([
+        RawUpdate(
+            "tracked-1",
+            "2026-11-20T12:00:00+00:00",
+            "95:5 EQUITY:OPTIONS RATIO\n50% - $XYZ\nCASH: 50%",
+            "test",
+        )
+    ])
+    config = config_for(tmp_path, testdata_workspace.root)
+
+    code, output, error = run("import-prices", config=config)
+
+    assert (code, error) == (1, "error: Twelve Data request failed\n")
+    assert "Fetching daily prices for ABC (1/2) from 2026-11-16 through 2026-11-21...\n" in output
+    assert "Saved 1 new row for ABC (1 daily price fetched).\n" in output
+    assert "Fetching daily prices for XYZ (2/2) from 2026-11-16 through 2026-11-21...\n" in output
+    assert "2026-11-21,ABC,116.00" in testdata_workspace.prices_file.read_text(encoding="utf-8")
+    assert "2026-11-21,XYZ,116.00" not in testdata_workspace.prices_file.read_text(encoding="utf-8")
+
+
+def test_import_prices_requires_provider_config(tmp_path, testdata_workspace, monkeypatch):
+    provider_config = tmp_path / ".conf"
+    monkeypatch.setattr(import_prices, "PRICE_CONFIG_PATH", provider_config)
+    config = config_for(tmp_path, testdata_workspace.root)
+
+    code, output, error = run("import-prices", config=config)
+
+    assert (code, output) == (1, "")
+    assert str(provider_config) in error
+    assert "copy .conf.example to .conf" in error
+
+
+def test_import_prices_rejects_invalid_provider_config(tmp_path, testdata_workspace, monkeypatch):
+    provider_config = tmp_path / ".conf"
+    provider_config.write_text('twelve_data_api_key = "secret-token"\ninvalid = [\n', encoding="utf-8")
+    monkeypatch.setattr(import_prices, "PRICE_CONFIG_PATH", provider_config)
+    config = config_for(tmp_path, testdata_workspace.root)
+
+    code, output, error = run("import-prices", config=config)
+
+    assert (code, output) == (1, "")
+    assert "Invalid price provider config file" in error
+    assert "secret-token" not in error
 
 
 def test_reports_errors_without_traceback(tmp_path):

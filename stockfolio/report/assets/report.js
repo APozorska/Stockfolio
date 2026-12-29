@@ -256,12 +256,13 @@ function renderSharePlan(p) {
     [money(item.current_value), "num"],
     [money(item.target_value), "num"],
     [shareEstimate(item), "num"],
-    [item.price == null ? "–" : `<span title="${esc(item.price_date)}">$${Number(item.price).toFixed(2)}</span>`, "num"],
+    [item.price == null ? "–" : `$${Number(item.price).toFixed(2)}`, "num"],
+    [item.price == null ? "–" : esc(item.price_date), "num"],
     [esc(actions[item.action](item)), `num ${item.action === "buy" ? "up" : item.action === "sell" ? "down" : ""}`],
   ]);
   $("share-plan").innerHTML = table([
     ["Ticker"], ["Current<br>value", "num"], ["Target<br>value", "num"], ["Shares<br>current → after action", "num"],
-    ["Close<br>price", "num"], ["Estimated<br>action", "num"],
+    ["Close<br>price", "num"], ["Price<br>date", "num"], ["Estimated<br>action", "num"],
   ], rows, "Nothing to compare.");
 }
 

@@ -3,7 +3,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from stockfolio.cli import import_broker, import_updates, report
+from stockfolio.cli import import_broker, import_prices, import_updates, report
 
 
 def main(argv: list[str] | None = None, *, config_file: Path | None = None) -> int:
@@ -22,6 +22,10 @@ def main(argv: list[str] | None = None, *, config_file: Path | None = None) -> i
     import_broker.configure(commands.add_parser(
         "import-broker",
         help="validate and import a broker XLSX export into the local portfolio database"
+    ))
+    import_prices.configure(commands.add_parser(
+        "import-prices",
+        help="download daily closing prices from Twelve Data into the local workspace"
     ))
     report.configure(commands.add_parser(
         "report",

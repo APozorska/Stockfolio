@@ -58,6 +58,8 @@ The report uses two columns on wide screens and one on narrow screens. Sections 
 - **Changes:** positions added or removed since the previous date, for both portfolios.
 - **Tracked positions:** model portfolio categories, weights and options, with your weights alongside when available.
 - **Estimated share adjustments:** estimated whole-share buys and sells towards the tracked weights.
+  The estimate uses the latest closing prices available on or before the selected date, not live quotes; the
+  table shows each ticker's price date.
 - **Trade history:** buys and sells, fees and realized P&L using FIFO, with filters by stock and period.
   Defaults to **Since previous date**. On the first date, select **All history** to see earlier trades.
 - **Deposits & withdrawals:** cash added to or taken out of your account.
@@ -102,6 +104,7 @@ the selected end date.
 ## Estimated share adjustments
 
 - Your portfolio value is cash plus shares at the latest closing prices on or before the selected date.
+- The report does not use live quotes; the estimated share adjustment table shows the closing-price date per ticker.
 - Target value = tracked weight × your portfolio value; target shares = target value ÷ closing price, rounded to whole shares.
 - Actions use whole shares only. Sales are limited to the whole shares held, so fractional holdings remain.
   The table shows shares before and after the action, with the whole-share target below when it differs.
