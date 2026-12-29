@@ -222,53 +222,70 @@ class Diagram:
 
 
 def workspace() -> Diagram:
-    """Where every file lives: the repository, any folder with the text updates, and the private workspace."""
+    """Show the repository config and the workspace folder structure."""
     d = Diagram(0, name_cls="m")
-    fw, gap, pad = 180, 20, 14
+    workspace_x, workspace_y = 380, 36
+    workspace_w = RIGHT - workspace_x - 20
+    workspace_h = 520
+    d.parts.append(
+        f'<rect class="loop" x="{workspace_x}" y="{workspace_y}" '
+        f'width="{workspace_w}" height="{workspace_h}" rx="8"/>'
+    )
+    d.text(workspace_x + 16, workspace_y + 22,
+           "<workspace>/  your data, outside the repository", "h", "start")
 
-    def place_frame(x, y, w, h, title):
-        d.parts.append(f'<rect class="loop" x="{x}" y="{y}" width="{w}" height="{h}" rx="8"/>')
-        d.text(x + 16, y + 24, title, "h", "start")
+    d.parts.append(
+        f'<rect class="loop" x="20" y="{workspace_y}" width="270" height="{workspace_h}" rx="8"/>'
+    )
+    d.text(36, 58, "Stockfolio/  the repository", "h", "start")
+    config = d.node("mine", 55, workspace_y + (workspace_h - node_height("mine", 2)) / 2, 200,
+                    ["stockfolio.toml", 'workspace = "<folder>"'])
+    d.arrow([(config.right, config.cy), (workspace_x, config.cy)],
+            "Workspace.\nfrom_config()", pos=(317, config.cy - 50))
 
-    # the workspace folder: one frame per subfolder, with the files under the names used in the overview
-    folders = [
-        ("portfolio/", [("mine", ["MY PORTFOLIO", "portfolio.sqlite3"]),
-                        ("source", ["SHARE PRICES", "prices.csv"])]),
-        ("updates/", [("file", ["STORED UPDATES", "raw.jsonl"])]),
-        ("reports/", [("file", ["REPORT", "report.html"]), ("file", ["SNAPSHOT", "snapshots.xlsx"]),
-                      ("file", ["REPORTS HISTORY", "history/"])]),
-    ]
-    inner_w = 3 * fw + 2 * gap + 2 * pad
-    outer = Box(RIGHT - inner_w - 32, 10, inner_w + 32, 0)
-    start = len(d.parts)
-    fy, frames = outer.y + 40, {}
-    for title, files in folders:
-        fx = outer.x + 16
-        h = 30 + node_height("file", 2) + 12
-        d.parts.append(f'<rect class="group" x="{fx}" y="{fy}" width="{inner_w}" height="{h}" rx="4"/>')
-        d.text(fx + 12, fy + 20, title, "g", "start")
-        for i, (kind, lines) in enumerate(files):
-            d.node(kind, fx + pad + i * (fw + gap), fy + 30, fw, lines)
-        frames[title] = Box(fx, fy, inner_w, h)
-        fy += h + 14
-    outer.h = fy - 14 + 16 - outer.y
-    d.parts.insert(start, f'<rect class="loop" x="{outer.x}" y="{outer.y}" width="{outer.w}" height="{outer.h}" rx="8"/>')
-    d.text(outer.x + 16, outer.y + 24, "<workspace>/  your data, outside the repository", "h", "start")
+    def folder_frame(x: float, y: float, w: float, h: float, name: str) -> None:
+        d.parts.append(f'<rect class="group" x="{x}" y="{y}" width="{w}" height="{h}" rx="4"/>')
+        d.text(x + 14, y + 20, name, "g", "start")
 
-    # the repository holds the code and the config that points to the workspace
-    left_w = 300
-    toml_lines = ["stockfolio.toml", 'workspace = "<folder>"']
-    toml = d.node("mine", 20 + 30, frames["portfolio/"].cy - node_height("file", 2) / 2, left_w - 60, toml_lines)
-    place_frame(20, toml.y - 40, left_w, toml.h + 40 + 16, "Stockfolio/  the repository")
-    d.arrow([(toml.right, toml.cy), (outer.x, toml.cy)], "Workspace.from_config()\nfinds the folder")
+    imports_w, imports_y, imports_h = 840, 82, 150
+    imports_x = workspace_x + (workspace_w - imports_w) / 2
+    folder_frame(imports_x, imports_y, imports_w, imports_h, "imports/")
 
-    # the text file with new updates may be anywhere; importing copies its updates into the workspace
-    updates = frames["updates/"]
-    txt = d.node("source", 20 + 30, updates.cy - node_height("file", 2) / 2 + 20, left_w - 60,
-                 ["TRACKED UPDATES", "any .txt file"])
-    place_frame(20, txt.y - 40, left_w, txt.h + 40 + 16, "anywhere, e.g. Downloads/")
-    d.arrow([(txt.right, txt.cy), (updates.x, txt.cy)], "import-updates FILE")
-    d.height = max(outer.bottom, txt.bottom + 16) + 20
+    portfolio_y = 246
+    panel_gap = 10
+    portfolio_w = updates_w = 205
+    reports_w, reports_h = 410, 270
+    content_w = portfolio_w + panel_gap + updates_w + panel_gap + reports_w
+    portfolio_x = imports_x + (imports_w - content_w) / 2
+    portfolio_h = 270
+    updates_x = portfolio_x + portfolio_w + panel_gap
+    reports_x = updates_x + updates_w + panel_gap
+
+    import_node_w = 185
+    broker_x = updates_x + (updates_w - import_node_w) / 2
+    updates_import_x = reports_x + 10
+    d.text(broker_x + import_node_w / 2, imports_y + 43, "imports/broker/", "g")
+    d.text(updates_import_x + import_node_w / 2, imports_y + 43, "imports/updates/", "g")
+    d.node("source", broker_x, imports_y + 56, import_node_w, ["BROKER EXPORT", "statement.xlsx"])
+    d.node("source", updates_import_x, imports_y + 56, import_node_w, ["TRACKED UPDATES", "weeks.txt"])
+
+    folder_frame(portfolio_x, portfolio_y, portfolio_w, portfolio_h, "portfolio/")
+    d.node("mine", portfolio_x + 10, portfolio_y + 54, 185, ["MY PORTFOLIO", "portfolio.sqlite3"])
+    d.node("source", portfolio_x + 10, portfolio_y + 166, 185, ["SHARE PRICES", "prices.csv"])
+
+    folder_frame(updates_x, portfolio_y, updates_w, portfolio_h, "updates/")
+    d.node("file", updates_x + 10, portfolio_y + 54, 185, ["STORED UPDATES", "raw.jsonl"])
+
+    folder_frame(reports_x, portfolio_y, reports_w, reports_h, "reports/")
+    report_width = 185
+    d.node("file", reports_x + 10, portfolio_y + 52, report_width, ["REPORT", "report.html"])
+    d.node("file", reports_x + 215, portfolio_y + 52, report_width, ["SNAPSHOT", "snapshots.xlsx"])
+    d.text(reports_x + reports_w / 2, portfolio_y + 149, "reports/history/", "g")
+    archive_width = report_width
+    d.node("file", reports_x + (reports_w - archive_width) / 2, portfolio_y + 156,
+           archive_width, ["DATED REPORT", "report_YYYY-MM-DD", "_HHMM.html"])
+
+    d.height = workspace_y + workspace_h + 20
     return d
 
 
@@ -279,7 +296,7 @@ def group_width(name: str) -> float:
 
 def overview() -> Diagram:
     d = Diagram(0, name_cls="m")
-    fw, ow = 15 * 9.7 + 18, 112  # the longest file name is MY TRANSACTIONS
+    fw, ow = 15 * 9.7 + 18, 112
     w1, w2, w3, w4 = (group_width(name) for name in
                       ("UpdateTextImporter", "ValuedPortfolioState", "AllocationComparison", "HtmlReportRenderer"))
     c0 = 20
@@ -522,7 +539,7 @@ def tracked_portfolio() -> Diagram:
 def personal_portfolio() -> Diagram:
     d = Diagram(0)
     y = 30
-    fw = file_width(["MY TRANSACTIONS"]) - 6
+    fw = file_width(["MY PORTFOLIO"]) - 6
     database = d.node("mine", 20, y, 2 * fw + 14, ["MY PORTFOLIO", "(.sqlite3)"])
     store_spec = ("PortfolioSqliteStore", ["path: Path"], ["load() -> PortfolioLedger"])
 

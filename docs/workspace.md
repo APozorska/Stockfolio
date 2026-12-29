@@ -9,17 +9,20 @@ to help keep personal data out of Git.
 ```text
 <workspace>/
 ├── imports/
-│   └── broker/
-│       └── statement.xlsx  example broker export
+│   ├── broker/
+│   │   └── statement.xlsx                  example broker export
+│   └── updates/
+│       └── weeks.txt                       text updates copied from another source
 ├── portfolio/
-│   ├── portfolio.sqlite3   optional SQLite portfolio
-│   └── prices.csv          optional
+│   ├── portfolio.sqlite3                   optional SQLite portfolio
+│   └── prices.csv                          optional
 ├── updates/
 │   └── raw.jsonl
 └── reports/
     ├── report.html
-    ├── snapshots.xlsx      with --excel
-    └── history/            with --archive
+    ├── snapshots.xlsx                      with --excel
+    └── history/
+        └── report_YYYY-MM-DD_HHMM.html     with --archive
 ```
 
 ## Choosing the workspace
@@ -52,7 +55,10 @@ that date are unavailable and the rest of the report still works.
 
 ## Updates from other sources
 
-Any tool may write updates to `updates/raw.jsonl`, one JSON object per line:
+The `import-updates` command reads tracked-update text from `<workspace>/imports/updates/` when no file path is
+given. Put one `.txt` file directly in that folder, or pass an explicit path to select another file.
+
+Any tool may write stored updates to `updates/raw.jsonl`, one JSON object per line:
 
 ```json
 {"id": "unique-id", "timestamp": "2026-11-20T15:00:00+00:00", "content": "95:5 EQUITY:OPTIONS RATIO\n..."}

@@ -59,12 +59,16 @@ StockfolioData/
 │   ├── portfolio.sqlite3  # broker trades and cash movements
 │   └── prices.csv         # closing prices (optional)
 ├── imports/
-│   └── broker/
-│       └── statement.xlsx # example broker export
+│   ├── broker/
+│   │   └── statement.xlsx # example broker export
+│   └── updates/
+│       └── weeks.txt      # text updates copied from another source
 ├── updates/
 │   └── raw.jsonl          # written by `import-updates`
 └── reports/
-    └── report.html        # written by `report`
+    ├── report.html        # written by `report`
+    ├── snapshots.xlsx     # written with --excel
+    └── history/           # written with --archive
 ```
 
 Point Stockfolio to it in a config file that Git ignores:
@@ -76,7 +80,8 @@ copy stockfolio.example.toml stockfolio.toml   # then set: workspace = "C:/Users
 Then:
 
 ```powershell
-python -m stockfolio.run import-updates weeks.txt                           # add updates copied into a text file
+python -m stockfolio.run import-updates                                    # import the only TXT in imports/updates/
+python -m stockfolio.run import-updates "D:\Exports\weeks.txt"             # import an alternate text file
 python -m stockfolio.run import-broker --dry-run                            # preview the only XLSX in imports/broker/
 python -m stockfolio.run import-broker                                      # import after reviewing the preview
 python -m stockfolio.run import-broker "D:\Exports\other.xlsx" --dry-run    # preview an alternate export
