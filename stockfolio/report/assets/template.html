@@ -53,7 +53,7 @@
             <li>Your portfolio value is cash plus shares valued at the latest closing prices available on or before the selected date.</li>
             <li>Target value = tracked weight × your portfolio value. The update does not state your account's dollar value.</li>
             <li>Tracked weights are treated as share allocations even when options are listed; option contracts are not estimated.</li>
-            <li>Positions missing from the update are flagged for review, not marked for sale. Fees, available cash and trading limits are ignored.</li>
+            <li>Positions not in the update have a zero target; the estimate sells whole shares and leaves any fractional shares. Fees, available cash and trading limits are ignored.</li>
           </ul>
         </details>
         <div id="share-plan"></div>
@@ -103,6 +103,7 @@
         <div class="marks muted">
           <span><i class="new-mark"></i>new on the selected date</span>
           <span><i class="closed-mark" aria-hidden="true">&times;</i>closed on the selected date</span>
+          <span id="purchase-mark-description" hidden><i class="buy-mark"></i>purchase since previous date (Mine view)</span>
         </div>
         <div class="scroll" id="bar-scroll"><div id="bar-inner"></div></div>
         <div class="scroll hide-bar" id="history-scroll"><table id="history" class="history-table"></table></div>
@@ -118,7 +119,8 @@
             <h2>Market prices and my purchases</h2>
             <label class="small-control">Stock: <select id="price-ticker"></select></label>
           </div>
-          <p class="muted note">Closing prices (line) and purchase prices without fees (dots), in USD per share.</p>
+          <p class="muted note">Closing prices (line, or a point when only one is available) and purchase prices without fees
+            (white-centered markers), in USD per share.</p>
           <div id="price-chart"></div>
         </section>
       </div>

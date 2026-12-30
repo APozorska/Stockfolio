@@ -1,11 +1,13 @@
 :root { color-scheme:light; --fg:#1f2937; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; --bg:#f6f7f9; --surface:#fff;
         --up:#16a34a; --down:#dc2626; --c-invested:#2563eb; --c-cash:#16a34a; --c-total:#d97706;
         --core-bg:#fef3c7; --core-fg:#92400e; --new-bg:#dcfce7; --new-fg:#166534; --opt-bg:#eef2ff; --opt-fg:#3730a3;
+        --mine-status-bg:#ffedd5; --mine-status-fg:#9a3412;
         --heat-rgb:37 99 235; --heat-max:1; --closed-rgb:156 163 175; --sel:#2563eb; --new:#16a34a; }
 :root[data-theme="dark"] { color-scheme:dark; --fg:#ece9f5; --muted:#a19cb8; --line:#332e48; --accent:#a78bfa;
         --bg:#110e1b; --surface:#1b1729; --up:#c4b5fd; --down:#fb7185;
         --c-invested:#a78bfa; --c-cash:#ece9f5; --c-total:#fbbf24;
         --core-bg:#332e48; --core-fg:#c4b5fd; --new-bg:#422006; --new-fg:#fcd34d; --opt-bg:#2e1f5e; --opt-fg:#ddd6fe;
+        --mine-status-bg:#422006; --mine-status-fg:#fed7aa;
         --heat-rgb:167 139 250; --heat-max:.8; --closed-rgb:161 156 184; --sel:#ece9f5; --new:#fbbf24; }
 /* Reports with personal data use a warmer dark theme, so they are easy to tell apart. */
 :root[data-theme="dark"] body.personal {
@@ -13,6 +15,7 @@
   --bg:#1b1612; --surface:#2a231e; --up:#a7d6a5; --down:#fb8e88;
   --c-invested:#c39878; --c-cash:#eee7dc; --c-total:#e0a668;
   --core-bg:#3e3530; --core-fg:#e9cbb1; --opt-bg:#37332f; --opt-fg:#e5cdbb;
+  --mine-status-bg:#3e3530; --mine-status-fg:#f4c679;
   --heat-rgb:122 103 89; --closed-rgb:177 169 161; --sel:#f2ebe4; --new:#f4c679;
 }
 
@@ -82,6 +85,8 @@ body.personal #positions-panel { position:sticky; top:64px; z-index:1; max-heigh
 .badge { font-size:10px; padding:1px 5px; border-radius:4px; font-weight:600; vertical-align:middle; }
 .badge.core { background:var(--core-bg); color:var(--core-fg); }
 .badge.new { background:var(--new-bg); color:var(--new-fg); }
+.position-label { display:inline-flex; align-items:center; gap:4px; }
+.badge.position-status.only-mine { background:var(--mine-status-bg); color:var(--mine-status-fg); white-space:nowrap; }
 .opt { display:inline-block; background:var(--opt-bg); color:var(--opt-fg); border-radius:4px; padding:0 6px; margin:0 2px; font-size:11px; }
 #categories table { table-layout:fixed; }
 body.personal #categories table { min-width:470px; }
@@ -116,6 +121,9 @@ body.personal #categories th, body.personal #categories td { padding-left:2px; p
 .marks .new-mark { outline:2px solid var(--new); outline-offset:-2px; }
 .marks .closed-mark { color:var(--down); background:color-mix(in srgb, var(--down) 18%, transparent);
   font-style:normal; line-height:12px; text-align:center; }
+.marks .buy-mark, .history-buy { display:inline-block; width:9px; height:9px; border-radius:50%;
+  background:#fff; border:2px solid var(--c-invested); vertical-align:middle; }
+.history-buy { margin-left:4px; }
 
 .history-table { table-layout:fixed; }
 .history-table th, .history-table td { padding:4px 2px; }
@@ -162,7 +170,7 @@ body.personal #categories th, body.personal #categories td { padding-left:2px; p
 .price-chart .grid { stroke:var(--line); }
 .price-chart .market-line { fill:none; stroke:var(--c-invested); stroke-width:2; }
 .price-chart .market-point { fill:var(--c-invested); }
-.price-chart .purchase-point { fill:var(--down); stroke:var(--surface); stroke-width:1; }
+.price-chart .purchase-point { fill:#fff; stroke:var(--c-invested); stroke-width:2.5; }
 .price-chart text { fill:var(--muted); font-size:12px; }
 :root[data-theme="dark"] body.personal .chart polyline.invested { stroke-width:3; }
 :root[data-theme="dark"] body.personal .value-chart .series.stocks,

@@ -241,9 +241,6 @@ function renderSharePlan(p) {
   const actions = {
     buy: item => `Buy ${shares(item.change_shares)}`,
     sell: item => `Sell ${shares(Math.abs(Number(item.change_shares)))}`,
-    hold: () => "No change",
-    not_calculated: () => "Not calculated (no price)",
-    review: () => "Review (not in update)",
   };
   const shareEstimate = item => {
     const holdings = `${esc(item.current_shares)} → ${esc(item.resulting_shares ?? "–")}`;
@@ -251,7 +248,8 @@ function renderSharePlan(p) {
     return holdings + (fractionKept
       ? `<br><span class="muted">Whole-share target: ${shares(item.target_shares)}; fraction kept</span>` : "");
   };
-  const rows = comparison.share_plan.map(item => [
+  const suggested = comparison.share_plan.filter(item => item.action === "buy" || item.action === "sell");
+  const rows = suggested.map(item => [
     [esc(item.ticker), "ticker"],
     [money(item.current_value), "num"],
     [money(item.target_value), "num"],
@@ -260,10 +258,14 @@ function renderSharePlan(p) {
     [item.price == null ? "–" : esc(item.price_date), "num"],
     [esc(actions[item.action](item)), `num ${item.action === "buy" ? "up" : item.action === "sell" ? "down" : ""}`],
   ]);
+  const unavailable = comparison.share_plan.filter(item => item.action === "not_calculated").map(item => item.ticker);
+  const unavailableNote = unavailable.length
+    ? `<p class="warning note">No estimate without a closing price: ${esc(unavailable.join(", "))}.</p>` : "";
+  const emptyMessage = unavailable.length ? "No suggestions from the available prices." : "No suggested changes.";
   $("share-plan").innerHTML = table([
     ["Ticker"], ["Current<br>value", "num"], ["Target<br>value", "num"], ["Shares<br>current → after action", "num"],
     ["Close<br>price", "num"], ["Price<br>date", "num"], ["Estimated<br>action", "num"],
-  ], rows, "Nothing to compare.");
+  ], rows, emptyMessage) + unavailableNote;
 }
 
 function renderHistory(selected) {
@@ -275,6 +277,22 @@ function renderHistory(selected) {
   const weights = points.map(p => weightsFor(p, personal));
   const current = weights[selected] ?? new Map();
   const previous = selected > 0 ? weights[selected - 1] ?? new Map() : new Map();
+  const purchases = new Map();
+  if (personal) {
+    for (const trade of DATA.ledger.trades) {
+      if (trade.side !== "BUY") continue;
+      const pointIndex = points.findIndex((point, index) =>
+        trade.date <= point.date && (index === 0 ? trade.date === point.date : trade.date > points[index - 1].date)
+      );
+      if (pointIndex < 0) continue;
+      const byPoint = purchases.get(trade.ticker) ?? new Map();
+      const trades = byPoint.get(pointIndex) ?? [];
+      trades.push(trade);
+      byPoint.set(pointIndex, trades);
+      purchases.set(trade.ticker, byPoint);
+    }
+  }
+  $("purchase-mark-description").hidden = !personal;
   // Current positions first, then those closed on the selected date, then the rest.
   const rank = ticker => current.has(ticker) ? 0 : previous.has(ticker) ? 1 : 2;
   const weightOf = ticker => current.get(ticker) ?? previous.get(ticker) ?? 0;
@@ -297,13 +315,19 @@ function renderHistory(selected) {
     const weight = m.get(ticker);
     const knownBefore = i > 0 && weights[i - 1] != null;
     const before = knownBefore ? weights[i - 1].get(ticker) : undefined;
+    const buyTrades = purchases.get(ticker)?.get(i) ?? [];
+    const buyDescription = buyTrades.map(trade => `${shares(trade.quantity)} on ${trade.date}`).join("; ");
+    const buyMark = buyTrades.length
+      ? `<span class="history-buy" role="img" aria-label="Bought ${esc(buyDescription)}" title="Bought ${esc(buyDescription)}"></span>`
+      : "";
     if (i === selected && weight == null && before != null) {
       return `<td class="removed ${sel(i)}" title="closed (was ${pct(before)})">&times;</td>`;
     }
     const isNew = i === selected && weight != null && knownBefore && before == null;
     const alpha = weight ? 0.08 + 0.82 * weight / max : 0;
-    return `<td class="num ${sel(i)} ${alpha > 0.5 ? "dark" : ""} ${isNew ? "new" : ""}"${isNew ? ' title="new position"' : ""}` +
-      ` style="background:rgb(var(--heat-rgb) / calc(${alpha.toFixed(2)} * var(--heat-max)))">${weight == null ? "" : weight.toFixed(1)}</td>`;
+    const title = [isNew ? "new position" : "", buyDescription ? `Bought ${buyDescription}` : ""].filter(Boolean).join("; ");
+    return `<td class="num ${sel(i)} ${alpha > 0.5 ? "dark" : ""} ${isNew ? "new" : ""}"${title ? ` title="${esc(title)}"` : ""}` +
+      ` style="background:rgb(var(--heat-rgb) / calc(${alpha.toFixed(2)} * var(--heat-max)))">${weight == null ? "" : weight.toFixed(1)}${buyMark}</td>`;
   }).join("")}</tr>`).join("");
   historyTable.style.width = `${Math.max(visibleWidth, tickerWidth + dateWidth * points.length)}px`;
   historyTable.innerHTML = `<colgroup><col style="width:${tickerWidth}px">${points.map(() => `<col style="width:${dateWidth}px">`).join("")}</colgroup>` +
@@ -352,17 +376,21 @@ function renderChart(selected) {
 
 function renderOpenPositions(p) {
   // what I paid, the price now, what it is worth now, the gain on paper and the share of the portfolio
-  const rows = p.personal.positions.map(position => [
-    [esc(position.ticker), "ticker"],
-    [shares(position.shares), "num"],
-    [money(position.average_cost), "num"],
-    [money(position.cost_basis), "num"],
-    [position.close == null ? "–" : `$${esc(position.close)}`, "num"],
-    [esc(position.price_date ?? "–")],
-    [money(position.value), "num"],
-    [money(position.pnl), `num ${sign(position.pnl)}`],
-    [position.weight == null ? "–" : `${position.weight.toFixed(2)}%`, "num"],
-  ]);
+  const trackedTickers = p.tracked ? trackedWeights(p.tracked) : null;
+  const rows = p.personal.positions.map(position => {
+    const onlyMine = trackedTickers != null && !trackedTickers.has(position.ticker);
+    return [
+      [`<span class="position-label">${esc(position.ticker)}${onlyMine ? '<span class="badge position-status only-mine">Only mine</span>' : ""}</span>`, "ticker"],
+      [shares(position.shares), "num"],
+      [money(position.average_cost), "num"],
+      [money(position.cost_basis), "num"],
+      [position.close == null ? "–" : `$${esc(position.close)}`, "num"],
+      [esc(position.price_date ?? "–")],
+      [money(position.value), "num"],
+      [money(position.pnl), `num ${sign(position.pnl)}`],
+      [position.weight == null ? "–" : `${position.weight.toFixed(2)}%`, "num"],
+    ];
+  });
   $("open-positions").innerHTML = table([
     ["Ticker"], ["Shares", "num"], ["Unit cost", "num"], ["Cost basis", "num"], ["Close price", "num"], ["Price date"],
     ["Market value", "num"], ["Unrealized P&amp;L", "num"], ["Weight", "num"],
@@ -498,14 +526,16 @@ function renderPriceChart(day) {
     `<text x="${left - 8}" y="${y(v) + 4}" text-anchor="end">$${v.toFixed(2)}</text>`).join("");
   const line = prices.length > 1
     ? `<polyline class="market-line" points="${prices.map(price => `${x(price)},${y(Number(price.price))}`).join(" ")}"/>` : "";
-  const market = prices.map(price => `<circle class="market-point" cx="${x(price)}" cy="${y(Number(price.price))}" r="3">` +
-    `<title>${esc(price.date)} close: $${esc(price.price)}</title></circle>`).join("");
+  const closePoint = prices.length === 1
+    ? `<circle class="market-point" cx="${x(prices[0])}" cy="${y(Number(prices[0].price))}" r="3">` +
+      `<title>${esc(prices[0].date)} close: $${esc(prices[0].price)}</title></circle>`
+    : "";
   const dots = buys.map(trade => `<circle class="purchase-point" cx="${x(trade)}" cy="${y(Number(trade.price))}" r="6">` +
     `<title>${esc(trade.time)}: bought ${esc(trade.quantity)} at $${esc(trade.price)}; fee ${esc(money(trade.fee))}</title></circle>`).join("");
   const iso = time => new Date(time).toISOString().slice(0, 10);
   $("price-chart").innerHTML =
     `<svg class="price-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Closing and purchase prices for ${esc(ticker)}">` +
-    `${grid}${line}${market}${dots}<text x="${left}" y="${height - 8}">${iso(first)}</text>` +
+    `${grid}${line}${closePoint}${dots}<text x="${left}" y="${height - 8}">${iso(first)}</text>` +
     `<text x="${width - right}" y="${height - 8}" text-anchor="end">${iso(last)}</text></svg>` +
     (prices.length ? "" : '<p class="warning note">No closing prices for this stock through this date.</p>');
 }

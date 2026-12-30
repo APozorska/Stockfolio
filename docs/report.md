@@ -65,11 +65,14 @@ The report uses two columns on wide screens and one on narrow screens. Sections 
 - **Deposits & withdrawals:** cash added to or taken out of your account.
   When available in a SQLite portfolio, other cash events are shown separately below.
 - **My open positions:** shares held, costs, closing prices, market value, unrealized P&L and weights.
+  An **Only mine** badge marks holdings absent from the selected tracked update.
 - **Allocation history:** tracked or personal weights over time as a heat map and chart. Defaults to **Mine**
   when personal data is present, otherwise **Tracked**, with **Stocks: current**. Switch to **all** to include
-  closed positions.
+  closed positions. In **Mine** view, an outlined marker identifies purchases since the previous displayed date;
+  its tooltip gives the purchase date and quantity.
 - **Value history:** total portfolio, stock and cash values over time.
-- **Market prices and my purchases:** closing prices alongside your purchase prices for one stock.
+- **Market prices and my purchases:** closing prices as a line (or a point when only one is available) and purchase
+  prices as white-centered markers for one stock.
 
 Trade history, deposits and withdrawals, and other cash events are shown in pages of 20 rows when needed.
 All records remain available; trade totals cover all records matching the selected filters, not only the current page.
@@ -111,6 +114,8 @@ the selected end date.
 - Weights of tickers with options are treated as share allocations; option contracts are not estimated.
 - Positions held only in your portfolio have a zero target, so the estimate sells all whole shares held; fractional
   shares remain. Without a closing price the estimate is **Not calculated**.
+- The table shows only suggested buys and sells. Tickers without a closing price are listed in a separate note;
+  positions requiring no change are omitted.
 - Fees, available cash and trading limits are ignored. This is an estimate, not an order.
 
 ## Warnings
