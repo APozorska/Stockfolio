@@ -43,6 +43,24 @@ function table(headers, rows, empty) {
 const card = (title, value, sub = "", cls = "") =>
   `<div class="card ${cls}"><div class="label">${esc(title)}</div><div class="value">${esc(value)}</div><div class="sub">${sub}</div></div>`;
 
+function renderSourceFreshness() {
+  const date = value => value ? esc(value) : "No data";
+  const importedAt = value => value
+    ? esc(new Date(value).toLocaleString(undefined, {
+      year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
+    }))
+    : '<span class="muted">Not recorded yet</span>';
+  const sources = DATA.source_freshness;
+  const rows = [
+    [["Broker activity"], [date(sources.broker.data_through)], [importedAt(sources.broker.last_import_at)]],
+    [["Closing prices"], [date(sources.prices.data_through)], [importedAt(sources.prices.last_import_at)]],
+    [["Tracked updates"], [date(sources.updates.data_through)], [importedAt(sources.updates.last_import_at)]],
+  ];
+  $("source-freshness").innerHTML = table(
+    [["Source"], ["Data through"], ["Last import run"]], rows, "No data sources."
+  );
+}
+
 // Tracked weights and personal weights share one shape: Map(ticker -> weight) or null when unknown.
 const trackedPositions = t => t.categories.flatMap(c => c.positions.map(p => ({ ...p, category: c.name })));
 const trackedInvested = t => trackedPositions(t).reduce((sum, p) => sum + p.weight_pct, 0);
@@ -645,6 +663,7 @@ $("title").textContent = DATA.title;
 $("generated").textContent = DATA.generated_at;
 document.title = `Stockfolio – ${DATA.title}`;
 document.body.classList.toggle("personal", DATA.has_portfolio);
+renderSourceFreshness();
 for (const section of document.querySelectorAll(".personal-sections")) section.hidden = !DATA.has_portfolio;
 $("allocation-toggle").hidden = !both;
 $("allocation-heading").textContent = both ? "Allocation history" : DATA.has_updates ? "Tracked allocation history" : "My allocation history";

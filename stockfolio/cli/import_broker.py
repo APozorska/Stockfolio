@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from stockfolio.import_status import ImportStatusStore
 from stockfolio.portfolio.broker.pipeline import parse_broker_export
 from stockfolio.portfolio.import_payload import PortfolioImportBatch
 from stockfolio.portfolio.sqlite_store import PortfolioSqliteStore
@@ -27,10 +28,12 @@ def run(args: argparse.Namespace) -> None:
 
     if args.dry_run:
         added, duplicates = _preview(workspace, target, batch)
-    elif target.is_file():
-        added, duplicates = PortfolioSqliteStore(target).merge_import(batch)
     else:
-        added, duplicates = _create_database(target, batch)
+        if target.is_file():
+            added, duplicates = PortfolioSqliteStore(target).merge_import(batch)
+        else:
+            added, duplicates = _create_database(target, batch)
+        ImportStatusStore(workspace.import_status_file).record_completed("broker")
     action = "Preview" if args.dry_run else "Imported"
     print(f"{action}: {added} new operations, {duplicates} already present; "
           "open quantities by ticker match the snapshot.")

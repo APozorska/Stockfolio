@@ -63,6 +63,16 @@ class PortfolioSqliteStore:
         with closing(self._connect(read_only=True)) as connection:
             return self._load(connection, until)
 
+    def get_latest_event_date(self) -> date | None:
+        """Return the date of the latest stored trade or cash movement, if any."""
+        with closing(self._connect(read_only=True)) as connection:
+            row = connection.execute(
+                "SELECT MAX(event_date) FROM ("
+                "SELECT trade_date AS event_date FROM trades "
+                "UNION ALL SELECT date AS event_date FROM cash_movements)"
+            ).fetchone()
+        return date.fromisoformat(row[0]) if row[0] is not None else None
+
     def backup_to(self, path: Path) -> None:
         """Copy the existing database into the SQLite file at `path` without modifying the source.
 

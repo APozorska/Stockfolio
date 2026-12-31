@@ -33,6 +33,7 @@ from stockfolio.portfolio.records import CashMovement, Trade
 from stockfolio.portfolio.sqlite_store import PortfolioSqliteStore
 from stockfolio.report.builder import ReportBuilder
 from stockfolio.run import main
+from stockfolio.import_status import ImportStatusStore
 from stockfolio.workspace import Workspace
 
 
@@ -670,9 +671,11 @@ def test_defaults_to_workspace_broker_export(paths, capsys):
     assert main(["import-broker", "--dry-run"], config_file=config) == 0
     assert "Preview: 8 new operations" in capsys.readouterr().out
     assert not database.exists()
+    assert not workspace.import_status_file.exists()
 
     assert main(["import-broker"], config_file=config) == 0
     assert database.is_file()
+    assert "broker" in ImportStatusStore(workspace.import_status_file).load()
 
 
 @pytest.mark.parametrize("create_folder", [False, True])

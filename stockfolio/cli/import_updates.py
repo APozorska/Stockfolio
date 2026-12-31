@@ -1,6 +1,7 @@
 import argparse
 from pathlib import Path
 
+from stockfolio.import_status import ImportStatusStore
 from stockfolio.updates.importer import UpdateTextImporter
 from stockfolio.updates.parser import UpdateParser
 from stockfolio.updates.store import RawUpdateStore
@@ -27,6 +28,7 @@ def run(args: argparse.Namespace) -> None:
             print(f"  ? {snapshot.date}: unrecognized line: {line}")
 
     RawUpdateStore(workspace.updates_file).add(updates)
+    ImportStatusStore(workspace.import_status_file).record_completed("updates")
     print(f"Updates imported -> {workspace.updates_file}")
 
 

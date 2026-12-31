@@ -6,6 +6,7 @@ import sqlite3
 
 from stockfolio.analysis.allocation import STALE_DAYS, AllocationComparison, AllocationStatus
 from stockfolio.analysis.rebalance import RebalancePlan
+from stockfolio.import_status import ImportStatusStore
 from stockfolio.portfolio.ledger import PortfolioLedger
 from stockfolio.portfolio.records import PortfolioPosition, PortfolioState
 from stockfolio.portfolio.sqlite_store import PortfolioSqliteStore
@@ -269,6 +270,7 @@ class ReportBuilder:
             "stale_days": STALE_DAYS,
             "has_updates": any(not is_today for _, _, is_today in timeline),
             "has_portfolio": personal is not None,
+            "source_freshness": self._source_freshness(snapshots, personal),
             "points": [self._build_point(day, snapshot, is_today, personal, personal_states.get(day))
                        for day, snapshot, is_today in timeline],
             "ledger": None, "value_history": None, "prices": None,
@@ -277,6 +279,32 @@ class ReportBuilder:
         if personal is not None:
             payload.update(personal.get_series(end, [day for day, _, _ in timeline]))
         return ReportData(payload, tuple(snapshots), tuple(warnings))
+
+    def _source_freshness(
+        self, snapshots: list[TrackedSnapshot], personal: _PersonalHistory | None,
+    ) -> dict:
+        """Return the latest available data dates and completed import times for each source."""
+        imports = ImportStatusStore(self.workspace.import_status_file).load()
+        broker_date = (
+            PortfolioSqliteStore(self.workspace.portfolio_database).get_latest_event_date()
+            if self.workspace.has_portfolio() else None
+        )
+        price_dates = personal.prices.get_dates() if personal is not None else set()
+        update_date = max((snapshot.date for snapshot in snapshots), default=None)
+        return {
+            "broker": {
+                "data_through": broker_date.isoformat() if broker_date else None,
+                "last_import_at": imports["broker"].isoformat() if "broker" in imports else None,
+            },
+            "prices": {
+                "data_through": max(price_dates).isoformat() if price_dates else None,
+                "last_import_at": imports["prices"].isoformat() if "prices" in imports else None,
+            },
+            "updates": {
+                "data_through": update_date.isoformat() if update_date else None,
+                "last_import_at": imports["updates"].isoformat() if "updates" in imports else None,
+            },
+        }
 
     def _build_timeline(
         self, snapshots: list[TrackedSnapshot], has_personal: bool,

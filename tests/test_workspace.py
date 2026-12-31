@@ -55,6 +55,13 @@ def test_has_portfolio(tmp_path):
     assert workspace.has_portfolio()
 
 
+def test_import_status_is_a_protected_workspace_input(tmp_path):
+    workspace = Workspace(tmp_path)
+    workspace.import_status_file.write_text("{}", encoding="utf-8")
+
+    assert workspace.import_status_file in workspace.get_input_files()
+
+
 def test_broker_exports_are_protected_workspace_inputs(tmp_path):
     workspace = Workspace(tmp_path)
     workspace.broker_import_dir.mkdir(parents=True)

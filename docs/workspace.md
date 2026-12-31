@@ -18,6 +18,7 @@ to help keep personal data out of Git.
 │   └── prices.csv                          optional
 ├── updates/
 │   └── raw.jsonl
+├── import_status.json                     last completed import times
 └── reports/
     ├── report.html
     ├── snapshots.xlsx                      with --excel

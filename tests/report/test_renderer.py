@@ -65,8 +65,10 @@ def test_places_summary_above_the_existing_columns(tmp_path):
 
     assert not parsed.inside_layout["summary"]
     order = list(parsed.inside_layout)
-    assert order.index("summary") < order.index("changes")
+    assert order.index("summary") < order.index("changes") < order.index("source-freshness")
+    assert not parsed.inside_layout["changes"]
+    assert not parsed.inside_layout["source-freshness"]
     assert all(parsed.inside_layout[section] for section in (
-        "changes", "categories", "share-plan", "trades", "cash-flows",
+        "categories", "share-plan", "trades", "cash-flows",
         "open-positions", "history", "value-history", "price-chart",
     ))

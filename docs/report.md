@@ -55,6 +55,10 @@ The report uses two columns on wide screens and one on narrow screens. Sections 
   **Equity : options**. On wide screens, the column divider aligns after the third card.
   Positions, cash and stocks pair **My / tracked** values when both portfolios are available, with your value first.
   Cash and stocks show percentages; dollar amounts underneath refer to your portfolio. Cards wrap on smaller screens.
+- **Data freshness:** latest broker activity date, latest closing-price date and latest tracked-update date, alongside
+  the last completed import run for each source. It appears beside **Changes**, aligned with the columns used by
+  **Tracked positions** and **My open positions**. Times are shown in your browser's local time. Import-run times are
+  recorded from this version onward; older runs cannot be reconstructed, so rerun each importer once to populate them.
 - **Changes:** positions added or removed since the previous date, for both portfolios.
 - **Tracked positions:** model portfolio categories, weights and options, with your weights alongside when available.
 - **Estimated share adjustments:** estimated whole-share buys and sells towards the tracked weights.

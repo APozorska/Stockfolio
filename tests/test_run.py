@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from stockfolio.cli import import_prices, report
+from stockfolio.import_status import ImportStatusStore
 from stockfolio.prices.csv_store import PriceCsvStore
 from stockfolio.prices.price_book import ClosingPrice
 from stockfolio.prices.provider import (
@@ -94,6 +95,7 @@ def test_import_updates_and_report(tmp_path, testdata_workspace):
     assert run("import-updates", str(updates), config=config)[:2] == (
         0, f"  ? 2026-11-20: unrecognized line: odd line\nUpdates imported -> {testdata_workspace.updates_file}\n",
     )
+    assert "updates" in ImportStatusStore(testdata_workspace.import_status_file).load()
     stored_updates = testdata_workspace.updates_file.read_bytes()
     assert run("import-updates", str(updates), config=config)[0] == 0
     assert testdata_workspace.updates_file.read_bytes() == stored_updates
@@ -171,6 +173,7 @@ def test_import_prices_fetches_personal_and_tracked_tickers(tmp_path, testdata_w
     prices = testdata_workspace.prices_file.read_text(encoding="utf-8")
     assert "2026-11-21,ABC,116.00" in prices
     assert "2026-11-21,XYZ,116.00" in prices
+    assert "prices" in ImportStatusStore(testdata_workspace.import_status_file).load()
 
 
 def test_import_prices_skips_current_prices_and_fetches_only_after_latest_close(

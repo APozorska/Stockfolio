@@ -68,6 +68,7 @@ StockfolioData/
 │       └── weeks.txt      # text updates copied from another source
 ├── updates/
 │   └── raw.jsonl          # written by `import-updates`
+├── import_status.json     # last completed import times
 └── reports/
     ├── report.html        # written by `report`
     ├── snapshots.xlsx     # written with --excel

@@ -94,6 +94,10 @@ class Workspace:
         return self.root / "updates" / "raw.jsonl"
 
     @property
+    def import_status_file(self) -> Path:
+        return self.root / "import_status.json"
+
+    @property
     def reports_dir(self) -> Path:
         return self.root / "reports"
 
@@ -131,7 +135,7 @@ class Workspace:
         """Return the input files that generated reports must never overwrite."""
         return (
             *self.broker_exports(), *self.update_exports(), self.portfolio_database,
-            self.prices_file, self.updates_file,
+            self.prices_file, self.updates_file, self.import_status_file,
         )
 
     def __repr__(self) -> str:

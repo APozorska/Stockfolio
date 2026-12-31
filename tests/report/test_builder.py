@@ -1,10 +1,11 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
 
 from stockfolio.portfolio.import_payload import PortfolioImportBatch
 from stockfolio.report.builder import ReportBuilder
+from stockfolio.import_status import ImportStatusStore
 from stockfolio.portfolio.records import CashMovement, Trade
 from stockfolio.portfolio.sqlite_store import PortfolioSqliteStore
 from stockfolio.updates.importer import UpdateTextImporter
@@ -44,6 +45,32 @@ def test_updates_only(tmp_path):
     assert payload["points"][1]["personal"] is None
     assert payload["ledger"] is None
     assert payload["generated_at"] == "2026-11-28 09:30"
+
+
+def test_source_freshness_separates_data_dates_from_import_times(tmp_path):
+    workspace = Workspace(tmp_path)
+    add_updates(workspace, update("2026-11-13", 40), update("2026-11-27", 60))
+    portfolio = PortfolioSqliteStore(workspace.portfolio_database)
+    portfolio.initialize()
+    portfolio.merge_import(PortfolioImportBatch("synthetic-test-account", (), (
+        CashMovement("deposit", date(2026, 11, 18), "DEPOSIT", Decimal("100")),
+    )))
+    workspace.prices_file.parent.mkdir(parents=True, exist_ok=True)
+    workspace.prices_file.write_text(
+        "date,ticker,close_usd\n2026-11-23,ABC,90.00\n", encoding="utf-8",
+    )
+    status = ImportStatusStore(workspace.import_status_file)
+    status.record_completed("broker", datetime(2026, 11, 28, 8, 15, tzinfo=timezone.utc))
+    status.record_completed("prices", datetime(2026, 11, 28, 9, 15, tzinfo=timezone.utc))
+    status.record_completed("updates", datetime(2026, 11, 28, 10, 15, tzinfo=timezone.utc))
+
+    freshness = build(workspace, date(2026, 11, 20))["source_freshness"]
+
+    assert freshness == {
+        "broker": {"data_through": "2026-11-18", "last_import_at": "2026-11-28T08:15:00+00:00"},
+        "prices": {"data_through": "2026-11-23", "last_import_at": "2026-11-28T09:15:00+00:00"},
+        "updates": {"data_through": "2026-11-27", "last_import_at": "2026-11-28T10:15:00+00:00"},
+    }
 
 
 def test_portfolio_only(testdata_workspace):

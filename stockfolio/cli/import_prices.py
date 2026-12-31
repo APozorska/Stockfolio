@@ -3,6 +3,7 @@ import tomllib
 from datetime import date, timedelta
 from pathlib import Path
 
+from stockfolio.import_status import ImportStatusStore
 from stockfolio.portfolio.sqlite_store import PortfolioSqliteStore
 from stockfolio.prices.csv_store import PriceCsvStore
 from stockfolio.prices.provider import (
@@ -107,6 +108,7 @@ def run(args: argparse.Namespace) -> None:
         print(f"Saved {added} new {row_label} for {ticker} ({len(prices)} daily {price_label} fetched).")
 
     row_label = "row" if total_added == 1 else "rows"
+    ImportStatusStore(workspace.import_status_file).record_completed("prices")
     print(f"Prices imported: {total_added} new {row_label} through {end} -> {workspace.prices_file}")
 
 
