@@ -13,6 +13,9 @@ import pytest
 
 from stockfolio.cli import import_prices, report
 from stockfolio.import_status import ImportStatusStore
+from stockfolio.portfolio.import_payload import PortfolioImportBatch
+from stockfolio.portfolio.records import CashMovement
+from stockfolio.portfolio.sqlite_store import PortfolioSqliteStore
 from stockfolio.prices.csv_store import PriceCsvStore
 from stockfolio.prices.price_book import ClosingPrice
 from stockfolio.prices.provider import (
@@ -23,6 +26,7 @@ from stockfolio.prices.provider import (
 from stockfolio.run import main
 from stockfolio.updates.records import RawUpdate
 from stockfolio.updates.store import RawUpdateStore
+from stockfolio.workspace import Workspace
 
 
 def run(*args: str, config: Path | None = None) -> tuple[int, str, str]:
@@ -263,6 +267,78 @@ def test_import_prices_accepts_explicit_date_range(tmp_path, testdata_workspace,
     assert calls == [("ABC", date(2026, 11, 18), date(2026, 11, 20))]
     assert "Fetching daily prices for ABC (1/1) from 2026-11-18 through 2026-11-20...\n" in output
     assert "Prices imported: 1 new row through 2026-11-20" in output
+
+
+@pytest.fixture
+def cash_only_price_workspace(tmp_path, monkeypatch):
+    class FrozenDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 11, 22)
+
+    workspace = Workspace(tmp_path / "workspace")
+    store = PortfolioSqliteStore(workspace.portfolio_database)
+    store.initialize()
+    store.merge_import(PortfolioImportBatch("synthetic-test-account", (), (
+        CashMovement("deposit", date(2026, 11, 18), "DEPOSIT", Decimal("100")),
+    )))
+    provider_config = tmp_path / ".conf"
+    provider_config.write_text('twelve_data_api_key = "test-key"\n', encoding="utf-8")
+    monkeypatch.setattr(import_prices, "PRICE_CONFIG_PATH", provider_config)
+    monkeypatch.setattr(import_prices, "date", FrozenDate)
+    return workspace, config_for(tmp_path, workspace.root)
+
+
+def test_import_prices_fetches_tracked_symbols_without_trades(cash_only_price_workspace, monkeypatch):
+    workspace, config = cash_only_price_workspace
+    RawUpdateStore(workspace.updates_file).add([
+        RawUpdate("tracked-1", "2026-11-20T12:00:00+00:00",
+                  "95:5 EQUITY:OPTIONS RATIO\n50% - $XYZ\nCASH: 50%", "test"),
+    ])
+    calls = []
+
+    class FakePriceProvider:
+        def __init__(self, api_key):
+            assert api_key == "test-key"
+
+        def get_daily_closes(self, ticker, start, end):
+            calls.append((ticker, start, end))
+            return [ClosingPrice(end, ticker, Decimal("116.00"))]
+
+    monkeypatch.setattr(import_prices, "PriceProvider", FakePriceProvider)
+    code, _, error = run(
+        "import-prices", "--from-date", "2026-11-18", "--to-date", "2026-11-20", config=config,
+    )
+
+    assert (code, error) == (0, "")
+    assert calls == [("XYZ", date(2026, 11, 18), date(2026, 11, 20))]
+    assert PriceCsvStore(workspace.prices_file).load() == [
+        ClosingPrice(date(2026, 11, 20), "XYZ", Decimal("116.00")),
+    ]
+
+
+def test_import_prices_without_trades_requires_start_date(cash_only_price_workspace):
+    workspace, config = cash_only_price_workspace
+
+    code, _, error = run("import-prices", config=config)
+
+    assert code == 1
+    assert "No portfolio trades found" in error
+    assert "pass --from-date" in error
+    assert not workspace.import_status_file.exists()
+
+
+def test_import_prices_without_symbols_reports_error(cash_only_price_workspace):
+    workspace, config = cash_only_price_workspace
+
+    code, _, error = run(
+        "import-prices", "--from-date", "2026-11-18", "--to-date", "2026-11-20", config=config,
+    )
+
+    assert code == 1
+    assert "No tickers found in portfolio trades or tracked updates" in error
+    assert not workspace.import_status_file.exists()
+    assert not workspace.prices_file.exists()
 
 
 def test_import_prices_rejects_end_date_after_latest_completed_close(

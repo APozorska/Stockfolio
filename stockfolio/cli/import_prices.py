@@ -43,8 +43,10 @@ def run(args: argparse.Namespace) -> None:
 
     ledger = PortfolioSqliteStore(workspace.portfolio_database).load()
     trades = ledger.get_trades_through(date.max)
-    if not trades:
-        raise ValueError(f"No portfolio trades found in {workspace.portfolio_database}")
+    if not trades and args.from_date is None:
+        raise ValueError(
+            f"No portfolio trades found in {workspace.portfolio_database}; pass --from-date to specify a start date"
+        )
     start = args.from_date or min(trade.trade_date for trade in trades)
 
     snapshots = UpdateParser().build_snapshots(RawUpdateStore(workspace.updates_file).load())
@@ -53,6 +55,8 @@ def run(args: argparse.Namespace) -> None:
         for line in unrecognized_lines:
             print(f"  ? {snapshot.date}: unrecognized line: {line}")
         tickers.update(position.ticker for _, position in snapshot.get_positions())
+    if not tickers:
+        raise ValueError("No tickers found in portfolio trades or tracked updates")
 
     latest_completed_date = date.today() - timedelta(days=1)
     end = args.to_date or latest_completed_date

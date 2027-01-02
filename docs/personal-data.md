@@ -57,6 +57,9 @@ inclusive bounds with `--from-date` and `--to-date`; `--to-date` cannot be today
 python -m stockfolio.run import-prices --from-date 2025-01-01 --to-date 2025-06-30
 ```
 
+The portfolio database must exist. If it has no trades, supply `--from-date`; the importer can then fetch symbols
+from tracked updates. At least one symbol must be present in trades or tracked updates.
+
 For each ticker, the importer still skips dates through its latest stored close and requests only the later part of
 the selected window. This supports importing long histories in chronological chunks, but it does not backfill gaps
 before the latest stored close.
