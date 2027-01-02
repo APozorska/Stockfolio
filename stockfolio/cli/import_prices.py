@@ -73,10 +73,14 @@ def run(args: argparse.Namespace) -> None:
     client = PriceProvider(api_key)
     ordered_tickers = sorted(tickers)
     total_added = 0
+    fetched_count = 0
+    skipped_without_request = 0
+    skipped_with_warnings = []
     for index, ticker in enumerate(ordered_tickers, start=1):
         latest_date = latest_prices.get(ticker)
         if latest_date is not None and latest_date >= end:
             print(f"Skipping {ticker}: stored prices already reach {latest_date}.")
+            skipped_without_request += 1
             continue
 
         ticker_start = start
@@ -87,6 +91,7 @@ def run(args: argparse.Namespace) -> None:
             for offset in range((end - ticker_start).days + 1)
         ):
             print(f"Skipping {ticker}: no weekdays to update from {ticker_start} through {end}.")
+            skipped_without_request += 1
             continue
 
         print(
@@ -97,15 +102,19 @@ def run(args: argparse.Namespace) -> None:
             prices = client.get_daily_closes(ticker, ticker_start, end)
         except UnsupportedSymbolError as exc:
             print(f"warning: skipping unsupported ticker {ticker}: {exc}")
+            skipped_with_warnings.append(ticker)
             continue
         except NoPriceDataError as exc:
             print(f"warning: skipping ticker {ticker} with no returned prices: {exc}")
+            skipped_with_warnings.append(ticker)
             continue
         except ProviderDataAccessError as exc:
             print(f"warning: skipping ticker {ticker} because its data feed is restricted: {exc}")
+            skipped_with_warnings.append(ticker)
             continue
 
         added = store.add(prices)
+        fetched_count += 1
         total_added += added
         row_label = "row" if added == 1 else "rows"
         price_label = "price" if len(prices) == 1 else "prices"
@@ -113,7 +122,12 @@ def run(args: argparse.Namespace) -> None:
 
     row_label = "row" if total_added == 1 else "rows"
     ImportStatusStore(workspace.import_status_file).record_completed("prices")
-    print(f"Prices imported: {total_added} new {row_label} through {end} -> {workspace.prices_file}")
+    print(f"Price import finished: {total_added} new {row_label}; destination: {workspace.prices_file}")
+    warning_symbols = f" ({', '.join(skipped_with_warnings)})" if skipped_with_warnings else ""
+    print(
+        f"Symbols: {fetched_count} fetched, {skipped_without_request} skipped without request, "
+        f"{len(skipped_with_warnings)} skipped with warnings{warning_symbols}."
+    )
 
 
 def _load_api_key() -> str:

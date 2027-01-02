@@ -83,7 +83,9 @@ already saved remain in the CSV if a later request fails. This incremental check
 before the latest stored price. If Twelve Data returns a different close for an existing ticker and date, that ticker's
 additions are rejected and the import stops so the discrepancy can be reviewed. Tickers that Twelve Data explicitly
 rejects as unknown, returns no prices for, or denies access to a required data feed for are reported and skipped so
-other tickers can still be imported. Other API, authentication, rate-limit and malformed-response errors stop the import.
+other tickers can still be imported. The final summary counts fetched symbols, symbols skipped without a request and
+symbols skipped with warnings; it lists the latter by ticker. A completed run does not mean every ticker has a price
+through the requested end date. Other API, authentication, rate-limit and malformed-response errors stop the import.
 This importer is intended for USD-listed symbols supported by the portfolio workflow. Check Twelve Data's data terms
 before using or redistributing imported prices.
 

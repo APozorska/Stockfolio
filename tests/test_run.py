@@ -172,7 +172,8 @@ def test_import_prices_fetches_personal_and_tracked_tickers(tmp_path, testdata_w
         "Saved 1 new row for ABC (1 daily price fetched).\n"
         "Fetching daily prices for XYZ (2/2) from 2026-11-16 through 2026-11-21...\n"
         "Saved 1 new row for XYZ (1 daily price fetched).\n"
-        f"Prices imported: 2 new rows through 2026-11-21 -> {testdata_workspace.prices_file}\n"
+        f"Price import finished: 2 new rows; destination: {testdata_workspace.prices_file}\n"
+        "Symbols: 2 fetched, 0 skipped without request, 0 skipped with warnings.\n"
     )
     prices = testdata_workspace.prices_file.read_text(encoding="utf-8")
     assert "2026-11-21,ABC,116.00" in prices
@@ -231,7 +232,8 @@ def test_import_prices_skips_current_prices_and_fetches_only_after_latest_close(
         "Saved 1 new row for DEF (1 daily price fetched).\n"
         "Fetching daily prices for XYZ (3/3) from 2026-11-16 through 2026-11-21...\n"
         "Saved 1 new row for XYZ (1 daily price fetched).\n"
-        f"Prices imported: 2 new rows through 2026-11-21 -> {testdata_workspace.prices_file}\n"
+        f"Price import finished: 2 new rows; destination: {testdata_workspace.prices_file}\n"
+        "Symbols: 2 fetched, 1 skipped without request, 0 skipped with warnings.\n"
     )
 
 
@@ -266,7 +268,7 @@ def test_import_prices_accepts_explicit_date_range(tmp_path, testdata_workspace,
     assert (code, error) == (0, "")
     assert calls == [("ABC", date(2026, 11, 18), date(2026, 11, 20))]
     assert "Fetching daily prices for ABC (1/1) from 2026-11-18 through 2026-11-20...\n" in output
-    assert "Prices imported: 1 new row through 2026-11-20" in output
+    assert "Price import finished: 1 new row" in output
 
 
 @pytest.fixture
@@ -338,6 +340,31 @@ def test_import_prices_without_symbols_reports_error(cash_only_price_workspace):
     assert code == 1
     assert "No tickers found in portfolio trades or tracked updates" in error
     assert not workspace.import_status_file.exists()
+    assert not workspace.prices_file.exists()
+
+
+def test_import_prices_summarizes_when_every_symbol_is_skipped(cash_only_price_workspace, monkeypatch):
+    workspace, config = cash_only_price_workspace
+    RawUpdateStore(workspace.updates_file).add([
+        RawUpdate("tracked-1", "2026-11-20T12:00:00+00:00",
+                  "95:5 EQUITY:OPTIONS RATIO\n50% - $XYZ\nCASH: 50%", "test"),
+    ])
+
+    class FakePriceProvider:
+        def __init__(self, api_key):
+            assert api_key == "test-key"
+
+        def get_daily_closes(self, ticker, start, end):
+            raise UnsupportedSymbolError("unsupported symbol")
+
+    monkeypatch.setattr(import_prices, "PriceProvider", FakePriceProvider)
+    code, output, error = run(
+        "import-prices", "--from-date", "2026-11-18", "--to-date", "2026-11-20", config=config,
+    )
+
+    assert (code, error) == (0, "")
+    assert "Price import finished: 0 new rows;" in output
+    assert "Symbols: 0 fetched, 0 skipped without request, 1 skipped with warnings (XYZ)." in output
     assert not workspace.prices_file.exists()
 
 
@@ -425,7 +452,8 @@ def test_import_prices_skips_unsupported_ticker_and_saves_other_prices(
         "Fetching daily prices for XYZ (4/4) from 2026-11-16 through 2026-11-21...\n"
         "warning: skipping ticker XYZ with no returned prices: "
         "Twelve Data returned no daily prices for XYZ from 2026-11-16 through 2026-11-21\n"
-        f"Prices imported: 1 new row through 2026-11-21 -> {testdata_workspace.prices_file}\n"
+        f"Price import finished: 1 new row; destination: {testdata_workspace.prices_file}\n"
+        "Symbols: 1 fetched, 0 skipped without request, 3 skipped with warnings (ABC, FSLR, XYZ).\n"
     )
     imported = [
         price for price in PriceCsvStore(testdata_workspace.prices_file).load()
