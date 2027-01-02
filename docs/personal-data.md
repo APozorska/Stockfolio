@@ -28,9 +28,9 @@ The API request's upper timestamp uses the current local clock time on the day a
 final daily close is included without a hard-coded time. Any returned candle dated after the requested end date is
 discarded.
 
-The Basic plan allows 8 API credits per minute and 800 per day. The importer groups up to 8 requests and limits its
-own usage to 8 credits per 60.1 seconds. Each symbol and date chunk still consumes a credit. Other applications or
-earlier runs may also consume credits, so Twelve Data can still reject a batch for exceeding the account limit.
+The Basic plan allows 8 API credits per minute and 800 per day. The importer requests one symbol and date chunk at a
+time and limits its own usage to 8 credits per 60.1 seconds. Each request consumes a credit. Other applications or
+earlier runs may also consume credits, so Twelve Data can still reject a request for exceeding the account limit.
 Historical data was tested for AAPL in a recent range and in January 2020; verify that your own
 earliest required date is available before relying on a full import.
 
@@ -80,11 +80,11 @@ Requests are made in date chunks for ranges longer than ten years; the endpoint'
 avoid silently accepting a truncated chunk.
 Existing price rows are preserved. Re-importing identical prices adds no duplicate rows. For each ticker, the importer
 skips the API request when stored prices already reach the requested end date; otherwise it requests only dates after
-that ticker's latest stored price. It prints progress and saves each completed ticker, including successful results
-from a batch containing an individual provider error, so prices already saved remain in the CSV if a later request
-fails. A ticker with an incomplete multi-chunk history is not saved. This incremental check does not detect missing older days
-before the latest stored price. If Twelve Data returns a different close for an existing ticker and date, that ticker's
-additions are rejected and the import stops so the discrepancy can be reviewed. Tickers that Twelve Data explicitly
+that ticker's latest stored price. It prints progress and saves each completed ticker, so prices already saved remain
+in the CSV if a later request fails. A ticker with an incomplete multi-chunk history is not saved. This incremental
+check does not detect missing older days before the latest stored price. If Twelve Data returns a different close for
+an existing ticker and date, that ticker's additions are rejected and the import stops so the discrepancy can be
+reviewed. Tickers that Twelve Data explicitly
 rejects as unknown, returns no prices for, or denies access to a required data feed for are reported and skipped so
 other tickers can still be imported. The final summary counts fetched symbols, symbols skipped without a request and
 symbols skipped with warnings; it lists the latter by ticker. A completed run does not mean every ticker has a price

@@ -8,6 +8,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -50,18 +51,6 @@ def report_data(path) -> dict:
     """Return the data embedded in a generated report."""
     html = path.read_text(encoding="utf-8")
     return json.JSONDecoder().raw_decode(html.split("const DATA = ", 1)[1])[0]
-
-
-class FakeBatchProvider:
-    MAX_BATCH_SIZE = 8
-
-    def get_daily_closes_batch(self, requests):
-        for ticker, start, end in requests:
-            try:
-                result = self.get_daily_closes(ticker, start, end)
-            except ValueError as exc:
-                result = exc
-            yield ticker, result
 
 
 @pytest.mark.parametrize(
@@ -148,7 +137,7 @@ def test_import_prices_fetches_personal_and_tracked_tickers(tmp_path, testdata_w
 
     calls = []
 
-    class FakePriceProvider(FakeBatchProvider):
+    class FakePriceProvider:
         def __init__(self, api_key):
             assert api_key == "test-key"
 
@@ -182,8 +171,8 @@ def test_import_prices_fetches_personal_and_tracked_tickers(tmp_path, testdata_w
     assert output == (
         "  ? 2026-11-20: unrecognized line: odd line\n"
         "Fetching daily prices for ABC (1/2) from 2026-11-16 through 2026-11-21...\n"
-        "Fetching daily prices for XYZ (2/2) from 2026-11-16 through 2026-11-21...\n"
         "Saved 1 new row for ABC (1 daily price fetched).\n"
+        "Fetching daily prices for XYZ (2/2) from 2026-11-16 through 2026-11-21...\n"
         "Saved 1 new row for XYZ (1 daily price fetched).\n"
         f"Price import finished: 2 new rows; destination: {testdata_workspace.prices_file}\n"
         "Symbols: 2 fetched, 0 skipped without request, 0 skipped with warnings.\n"
@@ -204,7 +193,7 @@ def test_import_prices_skips_current_prices_and_fetches_only_after_latest_close(
 
     calls = []
 
-    class FakePriceProvider(FakeBatchProvider):
+    class FakePriceProvider:
         def __init__(self, api_key):
             assert api_key == "test-key"
 
@@ -242,8 +231,8 @@ def test_import_prices_skips_current_prices_and_fetches_only_after_latest_close(
     assert output == (
         "Skipping ABC: stored prices already reach 2026-11-21.\n"
         "Fetching daily prices for DEF (2/3) from 2026-11-20 through 2026-11-21...\n"
-        "Fetching daily prices for XYZ (3/3) from 2026-11-16 through 2026-11-21...\n"
         "Saved 1 new row for DEF (1 daily price fetched).\n"
+        "Fetching daily prices for XYZ (3/3) from 2026-11-16 through 2026-11-21...\n"
         "Saved 1 new row for XYZ (1 daily price fetched).\n"
         f"Price import finished: 2 new rows; destination: {testdata_workspace.prices_file}\n"
         "Symbols: 2 fetched, 1 skipped without request, 0 skipped with warnings.\n"
@@ -258,7 +247,7 @@ def test_import_prices_accepts_explicit_date_range(tmp_path, testdata_workspace,
 
     calls = []
 
-    class FakePriceProvider(FakeBatchProvider):
+    class FakePriceProvider:
         def __init__(self, api_key):
             assert api_key == "test-key"
 
@@ -312,7 +301,7 @@ def test_import_prices_fetches_tracked_symbols_without_trades(cash_only_price_wo
     ])
     calls = []
 
-    class FakePriceProvider(FakeBatchProvider):
+    class FakePriceProvider:
         def __init__(self, api_key):
             assert api_key == "test-key"
 
@@ -363,7 +352,7 @@ def test_import_prices_summarizes_when_every_symbol_is_skipped(cash_only_price_w
                   "95:5 EQUITY:OPTIONS RATIO\n50% - $XYZ\nCASH: 50%", "test"),
     ])
 
-    class FakePriceProvider(FakeBatchProvider):
+    class FakePriceProvider:
         def __init__(self, api_key):
             assert api_key == "test-key"
 
@@ -411,7 +400,7 @@ def test_import_prices_skips_unsupported_ticker_and_saves_other_prices(
 
     calls = []
 
-    class FakePriceProvider(FakeBatchProvider):
+    class FakePriceProvider:
         def __init__(self, api_key):
             assert api_key == "test-key"
 
@@ -454,15 +443,15 @@ def test_import_prices_skips_unsupported_ticker_and_saves_other_prices(
     assert calls == ["ABC", "DEF", "FSLR", "XYZ"]
     assert output == (
         "Fetching daily prices for ABC (1/4) from 2026-11-16 through 2026-11-21...\n"
-        "Fetching daily prices for DEF (2/4) from 2026-11-16 through 2026-11-21...\n"
-        "Fetching daily prices for FSLR (3/4) from 2026-11-16 through 2026-11-21...\n"
-        "Fetching daily prices for XYZ (4/4) from 2026-11-16 through 2026-11-21...\n"
         "warning: skipping unsupported ticker ABC: "
         "Twelve Data does not recognize symbol ABC: symbol is invalid\n"
+        "Fetching daily prices for DEF (2/4) from 2026-11-16 through 2026-11-21...\n"
         "Saved 1 new row for DEF (1 daily price fetched).\n"
+        "Fetching daily prices for FSLR (3/4) from 2026-11-16 through 2026-11-21...\n"
         "warning: skipping ticker FSLR because its data feed is restricted: "
         "Twelve Data denied access to the data feed for FSLR: "
         "You are not authorized to access OCEA data.\n"
+        "Fetching daily prices for XYZ (4/4) from 2026-11-16 through 2026-11-21...\n"
         "warning: skipping ticker XYZ with no returned prices: "
         "Twelve Data returned no daily prices for XYZ from 2026-11-16 through 2026-11-21\n"
         f"Price import finished: 1 new row; destination: {testdata_workspace.prices_file}\n"
@@ -483,7 +472,7 @@ def test_import_prices_keeps_prior_ticker_when_later_request_fails(
         def today(cls):
             return cls(2026, 11, 22)
 
-    class FakePriceProvider(FakeBatchProvider):
+    class FakePriceProvider:
         def __init__(self, api_key):
             assert api_key == "test-key"
 
@@ -510,34 +499,62 @@ def test_import_prices_keeps_prior_ticker_when_later_request_fails(
 
     code, output, error = run("import-prices", config=config)
 
-    assert (code, error) == (1, "error: Twelve Data batch failed: XYZ: Twelve Data request failed\n")
+    assert (code, error) == (1, "error: Twelve Data request failed\n")
     assert "Fetching daily prices for ABC (1/2) from 2026-11-16 through 2026-11-21...\n" in output
     assert "Saved 1 new row for ABC (1 daily price fetched).\n" in output
     assert "Fetching daily prices for XYZ (2/2) from 2026-11-16 through 2026-11-21...\n" in output
     assert "2026-11-21,ABC,116.00" in testdata_workspace.prices_file.read_text(encoding="utf-8")
     assert "2026-11-21,XYZ,116.00" not in testdata_workspace.prices_file.read_text(encoding="utf-8")
+    assert not testdata_workspace.import_status_file.exists()
 
 
-def test_import_prices_batches_requests_and_respects_credit_limit(tmp_path, testdata_workspace, monkeypatch):
+def test_import_prices_does_not_save_incomplete_multichunk_history(cash_only_price_workspace, monkeypatch):
+    workspace, config = cash_only_price_workspace
+    RawUpdateStore(workspace.updates_file).add([
+        RawUpdate("tracked-1", "2026-11-20T12:00:00+00:00",
+                  "95:5 EQUITY:OPTIONS RATIO\n50% - $XYZ\nCASH: 50%", "test"),
+    ])
+    calls = []
+
+    def fake_urlopen(url, timeout):
+        calls.append(url)
+        if len(calls) == 2:
+            raise HTTPError(url, 503, "unavailable", None, io.BytesIO(b""))
+        return io.BytesIO(json.dumps({
+            "meta": {"currency": "USD", "symbol": "XYZ"},
+            "values": [{"datetime": "2000-01-03", "close": "10"}],
+        }).encode("utf-8"))
+
+    monkeypatch.setattr("stockfolio.prices.provider.urlopen", fake_urlopen)
+    code, _, error = run(
+        "import-prices", "--from-date", "2000-01-01", "--to-date", "2010-01-01", config=config,
+    )
+
+    assert code == 1
+    assert "HTTP 503 for XYZ" in error
+    assert len(calls) == 2
+    assert not workspace.prices_file.exists()
+    assert not workspace.import_status_file.exists()
+
+
+def test_import_prices_uses_individual_requests_and_respects_credit_limit(tmp_path, testdata_workspace, monkeypatch):
     class FrozenDate(date):
         @classmethod
         def today(cls):
             return cls(2026, 11, 22)
 
     clock = [0.0]
-    batches = []
+    calls = []
 
-    def fake_urlopen(request, timeout):
-        items = json.loads(request.data)
-        batches.append((clock[0], items))
-        data = {}
-        for key, item in items.items():
-            query = parse_qs(urlparse(item["url"]).query)
-            data[key] = {"status": "success", "response": {
-                "meta": {"currency": "USD", "symbol": query["symbol"][0]},
-                "values": [{"datetime": "2026-11-20", "close": "10"}],
-            }}
-        return io.BytesIO(json.dumps({"status": "success", "data": data}).encode("utf-8"))
+    def fake_urlopen(url, timeout):
+        parsed = urlparse(url)
+        assert parsed.path == "/time_series"
+        query = parse_qs(parsed.query)
+        calls.append((clock[0], query["symbol"][0]))
+        return io.BytesIO(json.dumps({
+            "meta": {"currency": "USD", "symbol": query["symbol"][0]},
+            "values": [{"datetime": "2026-11-20", "close": "10"}],
+        }).encode("utf-8"))
 
     testdata_workspace.prices_file.write_text("date,ticker,close_usd\n", encoding="utf-8")
     provider_config = tmp_path / ".conf"
@@ -558,48 +575,11 @@ def test_import_prices_batches_requests_and_respects_credit_limit(tmp_path, test
     code, output, error = run("import-prices", config=config)
 
     assert (code, error) == (0, "")
-    assert [len(items) for _, items in batches] == [8, 1]
-    assert batches[1][0] >= 60
+    assert len(calls) == 9
+    assert all(at == 0 for at, _ in calls[:8])
+    assert calls[8][0] >= 60
     assert len(PriceCsvStore(testdata_workspace.prices_file).load()) == 9
     assert "Symbols: 9 fetched, 0 skipped without request, 0 skipped with warnings." in output
-
-
-def test_import_prices_saves_successes_from_a_partially_failed_batch(tmp_path, testdata_workspace, monkeypatch):
-    class FrozenDate(date):
-        @classmethod
-        def today(cls):
-            return cls(2026, 11, 22)
-
-    payload = {"status": "success", "data": {
-        "0": {"status": "error", "response": {"code": 429, "message": "Credit limit reached"}},
-        "1": {"status": "success", "response": {
-            "meta": {"currency": "USD", "symbol": "XYZ"},
-            "values": [{"datetime": "2026-11-20", "close": "10"}],
-        }},
-    }}
-    testdata_workspace.prices_file.write_text("date,ticker,close_usd\n", encoding="utf-8")
-    provider_config = tmp_path / ".conf"
-    provider_config.write_text('twelve_data_api_key = "test-key"\n', encoding="utf-8")
-    monkeypatch.setattr(import_prices, "PRICE_CONFIG_PATH", provider_config)
-    monkeypatch.setattr(import_prices, "date", FrozenDate)
-    monkeypatch.setattr(
-        "stockfolio.prices.provider.urlopen",
-        lambda *_args, **_kwargs: io.BytesIO(json.dumps(payload).encode("utf-8")),
-    )
-    RawUpdateStore(testdata_workspace.updates_file).add([
-        RawUpdate("tracked-1", "2026-11-20T12:00:00+00:00",
-                  "95:5 EQUITY:OPTIONS RATIO\n50% - $XYZ\nCASH: 50%", "test"),
-    ])
-    config = config_for(tmp_path, testdata_workspace.root)
-
-    code, _, error = run("import-prices", config=config)
-
-    assert code == 1
-    assert "ABC" in error and "429" in error
-    assert PriceCsvStore(testdata_workspace.prices_file).load() == [
-        ClosingPrice(date(2026, 11, 20), "XYZ", Decimal("10")),
-    ]
-    assert not testdata_workspace.import_status_file.exists()
 
 
 def test_import_prices_requires_provider_config(tmp_path, testdata_workspace, monkeypatch):
