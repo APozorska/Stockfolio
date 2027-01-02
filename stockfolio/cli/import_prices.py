@@ -76,6 +76,7 @@ def run(args: argparse.Namespace) -> None:
     fetched_count = 0
     skipped_without_request = 0
     skipped_with_warnings = []
+    requests = []
     for index, ticker in enumerate(ordered_tickers, start=1):
         latest_date = latest_prices.get(ticker)
         if latest_date is not None and latest_date >= end:
@@ -94,31 +95,39 @@ def run(args: argparse.Namespace) -> None:
             skipped_without_request += 1
             continue
 
-        print(
-            f"Fetching daily prices for {ticker} ({index}/{len(ordered_tickers)}) "
-            f"from {ticker_start} through {end}..."
-        )
-        try:
-            prices = client.get_daily_closes(ticker, ticker_start, end)
-        except UnsupportedSymbolError as exc:
-            print(f"warning: skipping unsupported ticker {ticker}: {exc}")
-            skipped_with_warnings.append(ticker)
-            continue
-        except NoPriceDataError as exc:
-            print(f"warning: skipping ticker {ticker} with no returned prices: {exc}")
-            skipped_with_warnings.append(ticker)
-            continue
-        except ProviderDataAccessError as exc:
-            print(f"warning: skipping ticker {ticker} because its data feed is restricted: {exc}")
-            skipped_with_warnings.append(ticker)
-            continue
+        requests.append((ticker, ticker_start, end, index))
 
-        added = store.add(prices)
-        fetched_count += 1
-        total_added += added
-        row_label = "row" if added == 1 else "rows"
-        price_label = "price" if len(prices) == 1 else "prices"
-        print(f"Saved {added} new {row_label} for {ticker} ({len(prices)} daily {price_label} fetched).")
+    for offset in range(0, len(requests), client.MAX_BATCH_SIZE):
+        batch = requests[offset:offset + client.MAX_BATCH_SIZE]
+        for ticker, ticker_start, ticker_end, index in batch:
+            print(
+                f"Fetching daily prices for {ticker} ({index}/{len(ordered_tickers)}) "
+                f"from {ticker_start} through {ticker_end}..."
+            )
+        fatal_errors = []
+        for ticker, result in client.get_daily_closes_batch(
+            [(ticker, ticker_start, ticker_end) for ticker, ticker_start, ticker_end, _ in batch]
+        ):
+            if isinstance(result, UnsupportedSymbolError):
+                print(f"warning: skipping unsupported ticker {ticker}: {result}")
+                skipped_with_warnings.append(ticker)
+            elif isinstance(result, NoPriceDataError):
+                print(f"warning: skipping ticker {ticker} with no returned prices: {result}")
+                skipped_with_warnings.append(ticker)
+            elif isinstance(result, ProviderDataAccessError):
+                print(f"warning: skipping ticker {ticker} because its data feed is restricted: {result}")
+                skipped_with_warnings.append(ticker)
+            elif isinstance(result, ValueError):
+                fatal_errors.append(f"{ticker}: {result}")
+            else:
+                added = store.add(result)
+                fetched_count += 1
+                total_added += added
+                row_label = "row" if added == 1 else "rows"
+                price_label = "price" if len(result) == 1 else "prices"
+                print(f"Saved {added} new {row_label} for {ticker} ({len(result)} daily {price_label} fetched).")
+        if fatal_errors:
+            raise ValueError(f"Twelve Data batch failed: {'; '.join(fatal_errors)}")
 
     row_label = "row" if total_added == 1 else "rows"
     ImportStatusStore(workspace.import_status_file).record_completed("prices")
