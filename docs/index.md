@@ -21,7 +21,9 @@ Explore a report built from synthetic sample data.
 - **comparison:** your weight vs the tracked weight, new and closed positions on both sides, and estimated
   whole-share trades that would bring your weights closer to the latest update.
 
-Everything runs locally from broker Excel, SQLite, price CSV and text files. No data is sent anywhere.
+Reports and calculations run locally from broker Excel, SQLite, price CSV and text files. The optional
+`import-prices` command sends ticker symbols and a date range to Twelve Data; it does not send trades or account
+values. See [Twelve Data price import](personal-data.md#twelve-data-price-import) for details.
 
 !!! note
     Stockfolio is a personal analysis tool, not investment advice. The rebalancing table is an estimate, not an order.

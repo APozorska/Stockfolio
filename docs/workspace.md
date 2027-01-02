@@ -15,7 +15,7 @@ to help keep personal data out of Git.
 │       └── weeks.txt                       text updates copied from another source
 ├── portfolio/
 │   ├── portfolio.sqlite3                   optional SQLite portfolio
-│   └── prices.csv                          optional
+│   └── prices.csv                          optional; merged by import-prices
 ├── updates/
 │   └── raw.jsonl
 ├── import_status.json                     last completed import times
@@ -35,8 +35,13 @@ workspace = "C:/Users/me/Documents/StockfolioData"
 ```
 
 Git ignores `stockfolio.toml`. A relative path is resolved from the repository folder, e.g.
-`"../StockfolioData"`. Without the file, `import-updates`, `import-broker` and `report` without `--demo` stop with an error instead of
-writing anywhere else. They also stop when the workspace is the repository folder or lies inside it.
+`"../StockfolioData"`. Without the file, `import-updates`, `import-broker`, `import-prices` and `report`
+without `--demo` stop with an error instead of writing anywhere else. They also stop when the workspace is the
+repository folder or lies inside it.
+
+The optional `import-prices` command also reads a Twelve Data API key from `.conf` in the repository folder.
+Git ignores this file; it is separate from the workspace. The command sends ticker symbols and date ranges to
+Twelve Data. See [Twelve Data price import](personal-data.md#twelve-data-price-import) for setup and privacy details.
 
 `report --demo` is the exception: it does not read the config file or your private workspace. It uses a temporary
 copy of the synthetic inputs and saves its outputs under `examples/demo/reports/` by default.
@@ -53,6 +58,8 @@ One workspace holds one stream of tracked updates and one USD account. To switch
 
 `prices.csv` is needed to value open positions. Without a price for an open position, the value and weights on
 that date are unavailable and the rest of the report still works.
+`import_status.json` is stored in the workspace root, not in `portfolio/`. It records the last completed import time
+for each source; it does not guarantee every symbol is up to date.
 
 ## Updates from other sources
 

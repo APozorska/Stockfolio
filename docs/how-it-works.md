@@ -179,8 +179,10 @@ The same history can rebuild your portfolio on any date. See [Personal data](per
 
 </details>
 
-1. Read closing prices from `prices.csv`, if available.
-2. For each ticker and valuation day, use the latest close on or before that day.
+1. Optionally run `import-prices` to request closes from Twelve Data and merge them into `prices.csv`.
+   Tickers come from portfolio trades and saved tracked updates.
+2. Read closing prices from `prices.csv`, if available, when building a report.
+3. For each ticker and valuation day, use the latest close on or before that day.
 
 Prices are also used to estimate trades in tickers you do not hold yet.
 To populate the file from Twelve Data, see the [price import guide](personal-data.md#twelve-data-price-import).

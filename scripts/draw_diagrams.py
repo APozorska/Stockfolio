@@ -190,7 +190,7 @@ class Diagram:
         c = THEMES[theme]
         kinds = "".join(
             f".{k}{{fill:{c[k]}33;stroke:{c[k]};stroke-width:1.5}}" for k in ("source", "mine", "file", "step", "data", "warn")
-        ) + ".warn{stroke-dasharray:5 3}"
+        ) + f".config{{fill:{c['mine']}33;stroke:{c['mine']};stroke-width:1.5}}.warn{{stroke-dasharray:5 3}}"
         style = (
             f"text{{font-family:{FONT}}}"
             f".t{{font-size:18px;fill:{c['text']}}}.d{{font-size:16px;fill:{c['muted']}}}"
@@ -226,7 +226,7 @@ def workspace() -> Diagram:
     d = Diagram(0, name_cls="m")
     workspace_x, workspace_y = 380, 36
     workspace_w = RIGHT - workspace_x - 20
-    workspace_h = 520
+    workspace_h = 620
     d.parts.append(
         f'<rect class="loop" x="{workspace_x}" y="{workspace_y}" '
         f'width="{workspace_w}" height="{workspace_h}" rx="8"/>'
@@ -238,7 +238,7 @@ def workspace() -> Diagram:
         f'<rect class="loop" x="20" y="{workspace_y}" width="270" height="{workspace_h}" rx="8"/>'
     )
     d.text(36, 58, "Stockfolio/  the repository", "h", "start")
-    config = d.node("mine", 55, workspace_y + (workspace_h - node_height("mine", 2)) / 2, 200,
+    config = d.node("config", 45, workspace_y + (workspace_h - node_height("config", 2)) / 2, 220,
                     ["stockfolio.toml", 'workspace = "<folder>"'])
     d.arrow([(config.right, config.cy), (workspace_x, config.cy)],
             "Workspace.\nfrom_config()", pos=(317, config.cy - 50))
@@ -271,7 +271,7 @@ def workspace() -> Diagram:
 
     folder_frame(portfolio_x, portfolio_y, portfolio_w, portfolio_h, "portfolio/")
     d.node("mine", portfolio_x + 10, portfolio_y + 54, 185, ["MY PORTFOLIO", "portfolio.sqlite3"])
-    d.node("source", portfolio_x + 10, portfolio_y + 166, 185, ["SHARE PRICES", "prices.csv"])
+    prices = d.node("file", portfolio_x + 10, portfolio_y + 166, 185, ["SHARE PRICES", "prices.csv"])
 
     folder_frame(updates_x, portfolio_y, updates_w, portfolio_h, "updates/")
     d.node("file", updates_x + 10, portfolio_y + 54, 185, ["STORED UPDATES", "raw.jsonl"])
@@ -285,6 +285,12 @@ def workspace() -> Diagram:
     d.node("file", reports_x + (reports_w - archive_width) / 2, portfolio_y + 156,
            archive_width, ["DATED REPORT", "report_YYYY-MM-DD", "_HHMM.html"])
 
+    d.node("file", workspace_x + (workspace_w - 185) / 2, portfolio_y + portfolio_h + 20, 185,
+           ["IMPORT STATUS", "import_status.json", "workspace root"])
+    price_config = d.node("config", 45, prices.cy - node_height("config", 2) / 2, 220,
+                          [".conf (optional)", "Twelve Data API key"])
+    d.arrow([(price_config.right, price_config.cy), (prices.x, prices.cy)],
+            "import-prices", pos=(330, price_config.cy - 28))
     d.height = workspace_y + workspace_h + 20
     return d
 
@@ -322,7 +328,16 @@ def overview() -> Diagram:
     database = d.node("mine", c2 + (w2 - fw) / 2, broker.cy - 37, fw, ["MY PORTFOLIO", "(.sqlite3)"])
     d.arrow([(workbook.right, broker.cy), (broker.x, broker.cy)], "READ")
     d.arrow([(broker.right, broker.cy), (database.x, broker.cy)], "MERGE")
-    sep = broker.bottom + 24
+
+    price_heading = broker.bottom + 44
+    d.text(20, price_heading, "IMPORT  -  python -m stockfolio.run import-prices", "h", "start")
+    price_import, _ = d.group(c1, price_heading + 36, w1, "IMPORT PRICES",
+                              [("step", ["PriceProvider"]), ("step", ["PriceCsvStore"])])
+    provider = d.node("source", c0, price_import.cy - 37, fw, ["TWELVE DATA", "(remote API)"])
+    prices = d.node("file", c2 + (w2 - fw) / 2, price_import.cy - 37, fw, ["SHARE PRICES", "(prices.csv)"])
+    d.arrow([(provider.right, price_import.cy), (price_import.x, price_import.cy)], "CLOSES")
+    d.arrow([(price_import.right, price_import.cy), (prices.x, price_import.cy)], "MERGE")
+    sep = price_import.bottom + 24
     d.parts.append(f'<line class="sep" x1="20" y1="{sep}" x2="{WIDTH - 20}" y2="{sep}"/>')
 
     # 1-4: python -m stockfolio.run report
@@ -343,7 +358,7 @@ def overview() -> Diagram:
     # every input of the report is a file, the stored updates included
     stored = d.node("file", c0, tracked.cy - 37, fw, ["STORED UPDATES", "(.jsonl)"])
     tx = d.node("mine", c0, personal.cy - 37, fw, ["MY PORTFOLIO", "(.sqlite3)"])
-    pr = d.node("source", c0, market.cy - tx.h / 2, fw, ["SHARE PRICES", "(.csv)"])
+    pr = d.node("file", c0, market.cy - tx.h / 2, fw, ["SHARE PRICES", "(prices.csv)"])
     for f, target in ((stored, tracked), (tx, personal), (pr, market)):
         d.arrow([(f.right, f.cy), (target.x, f.cy)], "LOAD")
 
@@ -585,10 +600,29 @@ def personal_portfolio() -> Diagram:
 
 def market_prices() -> Diagram:
     d = Diagram(0)
-    y = 30
+    d.text(20, 22, "OPTIONAL IMPORT  -  python -m stockfolio.run import-prices", "h", "start")
+    importer, _ = d.group(250, 55, 215, "IMPORT PRICES", [
+        ("step", ["collect tickers"]),
+        ("step", ["PriceProvider"]),
+    ])
+    database = d.node("mine", 20, 55, 180, ["MY PORTFOLIO", "(.sqlite3)"])
+    updates = d.node("file", 20, 140, 180, ["TRACKED UPDATES", "(optional)"])
+    provider = d.node("source", 565, importer.cy - 37, 170, ["TWELVE DATA", "(remote API)"])
+    store = d.node("step", 835, importer.cy - 29, 180, ["PriceCsvStore", "add(prices)"])
+    prices = d.node("file", 1090, importer.cy - 37, 190, ["SHARE PRICES", "(prices.csv)"])
+    d.arrow([(database.right, database.cy), (importer.x, database.cy)], "LOAD")
+    d.arrow([(updates.right, updates.cy), (importer.x, updates.cy)], "LOAD")
+    d.arrow([(importer.right, importer.cy), (provider.x, importer.cy)], "TICKERS\n+ DATES")
+    d.arrow([(provider.right, provider.cy), (store.x, provider.cy)], "CLOSES")
+    d.arrow([(store.right, store.cy), (prices.x, store.cy)], "MERGE")
+
+    sep = max(importer.bottom, updates.bottom, prices.bottom) + 24
+    d.parts.append(f'<line class="sep" x1="20" y1="{sep}" x2="{RIGHT}" y2="{sep}"/>')
+    d.text(20, sep + 26, "REPORT  -  read saved prices offline", "h", "start")
+    y = sep + 50
     h = y + ROW
     pr, store, close, book = place(d, [
-        ("source", None, ["SHARE PRICES", "(.csv)"]),
+        ("file", None, ["SHARE PRICES", "(prices.csv)"]),
         ("step", "PriceCsvStore", ["path: Path"], ["load()"]),
         ("data", "ClosingPrice", ["date: date", "ticker: str", "close_usd: Decimal"], []),
         ("data", "PriceBook", [], ["from_store(store)", "find_latest(ticker, as_of)", "get_history(ticker, until)",
