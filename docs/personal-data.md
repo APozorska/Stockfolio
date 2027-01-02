@@ -67,8 +67,12 @@ before the latest stored close.
 The key is read from `.conf` and sent to Twelve Data as required by its API.
 Only ticker symbols and the requested date range are sent, not trades, quantities, cash movements or account values.
 The symbols can still reveal securities held or considered, so use the command only if that disclosure is acceptable.
-Twelve Data's split adjustment semantics for these closes have not been verified here; confirm them before
-relying on imported prices for long-range portfolio valuation.
+The importer does not specify an adjustment mode. According to the
+[Twelve Data time-series documentation](https://twelvedata.com/docs/market-data/time-series), its default is
+`splits`, so historical closes are split-adjusted. Stockfolio's ledger does not model stock splits as events;
+combining these prices with recorded historical quantities can produce incorrect valuations around a split.
+Treat such valuations as unreliable. Existing CSV rows have no adjustment-mode metadata and are not automatically
+replaced on reimport.
 
 Requests are made in date chunks for ranges longer than ten years; the endpoint's 5,000-candle limit is checked to
 avoid silently accepting a truncated chunk.

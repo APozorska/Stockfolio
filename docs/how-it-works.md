@@ -70,6 +70,7 @@ Steps in the same column are independent, but Stockfolio runs them one after ano
 - `import-updates FILE` saves new tracked updates (flow 1a).
 - `import-broker [FILE]` validates the broker export and saves portfolio operations to SQLite (flow 1b). Without
   `FILE`, it reads the only XLSX file in `<workspace>/imports/broker/`.
+- `import-prices` optionally fetches daily closing prices from Twelve Data and merges them into `prices.csv`.
 - `report` reads the saved inputs and builds the report (steps 2–7).
 - `report --demo` uses synthetic inputs instead of your private workspace.
 
@@ -182,6 +183,8 @@ The same history can rebuild your portfolio on any date. See [Personal data](per
 2. For each ticker and valuation day, use the latest close on or before that day.
 
 Prices are also used to estimate trades in tickers you do not hold yet.
+To populate the file from Twelve Data, see the [price import guide](personal-data.md#twelve-data-price-import).
+The import contacts the provider; report generation reads the saved file offline.
 
 ## 5. Valuation { #flow-5-valuation }
 
@@ -220,7 +223,8 @@ That date leaves a gap in the value chart.
 
 1. Compare your weights with the latest tracked update on or before that date, showing differences.
 2. Estimate target shares: tracked weight × your portfolio value ÷ closing price, rounded to whole shares.
-3. Show buy, sell or hold estimates. A position missing from the update is marked for review, not sale.
+3. Show buy, sell or hold estimates. A position missing from the update has a zero target; the estimate sells whole
+   shares and leaves any fractional shares.
 
 An update more than 7 days old is flagged. Without a closing price, the share estimate is not calculated.
 Fees, available cash and trading limits are ignored.
